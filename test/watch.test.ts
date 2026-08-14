@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_INTERVAL_MINUTES,
+  MIN_INTERVAL_MINUTES,
+  definitionLect,
+  intervalFrom,
+  isDue,
+  readiness,
+  runLect,
+  watchFromPage,
+  type Watch,
+} from '../src/watch';
+import type { CmsPage } from '../src/cms';
+
+function page(lect: Record<string, unknown>): CmsPage {
+  return {
+    id: 7,
+    uuid: 'u',
+    page_type: 'media_watch',
+    name: 'Prices',
+    slug: 'prices',
+    weight: 0,
+    start: null,
+    end: null,
+    timezone: null,
+    page_id: null,
+    created_at: '',
+    updated_at: '',
+    lect,
+  };
+}
+
+function watch(overrides: Partial<Watch> = {}): Watch {
+  return {
+    id: 1,
+    name: 'w',
+    slug: 'w',
+    status: 'active',
+    url: 'https://example.com',
+    fetchMode: 'http',
+    intervalMinutes: 60,
+    userAgent: '',
+    targetPageType: 'article',
+    targetPageId: 0,
+    targetParentId: 0,
+    autoPublish: false,
+    notes: '',
+    steps: [],
+    mappings: [{
+      selector: 'h1', extract: 'text', attribute: '', field: 'title',
+      multiple: false, separator: '\n', transform: 'none',
+    }],
+    lastCheckedAt: '',
+    lastChangedAt: '',
+    lastStatus: '',
+    lastError: '',
+    lastHash: '',
+    lastValues: {},
+    runCount: 0,
+    changeCount: 0,
+    ...overrides,
+  };
+}
+
+describe('watchFromPage', () => {
+  it('ignores the empty rows the host seeds into every nested block', () => {
+    // blueprintToLect seeds `step: [{}]` and `mapping: [{}]` on create and
+    // merges them under the plugin's own lect, so counting raw items would
+    // report a step and a field that nobody configured.
+    const parsed = watchFromPage(page({ url: 'https://x.test', step: [{}], mapping: [{}] }));
+    expect(parsed.steps).toEqual([]);
+    expect(parsed.mappings).toEqual([]);
+  });
+
+  it('keeps rows that carry real data alongside seeded blanks', () => {
+    const parsed = watchFromPage(page({
+      step: [{}, { action: 'click', selector: '.more', timeout: '2000' }],
+      mapping: [{}, { selector: 'h1', field: 'title' }],
+    }));
+    expect(parsed.steps).toEqual([{ action: 'click', selector: '.more', value: '', timeout: 2000 }]);
+    expect(parsed.mappings[0]).toMatchObject({ selector: 'h1', field: 'title', extract: 'text' });
+  });
+
+  it('falls back to safe defaults for unknown actions and kinds', () => {
+    const parsed = watchFromPage(page({
+      step: [{ action: 'rm -rf', selector: 'a' }],
+      mapping: [{ selector: 'a', field: 'x', extract: 'eval', transform: 'exec' }],
+    }));
+    expect(parsed.steps[0].action).toBe('wait');
+    expect(parsed.mappings[0].extract).toBe('text');
+    expect(parsed.mappings[0].transform).toBe('none');
+  });
+
+  it('reads the page name column, not just the localized blueprint field', () => {
+    expect(watchFromPage(page({ name: { en: 'Localized' } })).name).toBe('Prices');
+  });
+
+  it('parses stored run values and treats corrupt JSON as empty', () => {
+    expect(watchFromPage(page({ last_values: '{"title":"Hi"}' })).lastValues).toEqual({ title: 'Hi' });
+    expect(watchFromPage(page({ last_values: 'not json' })).lastValues).toEqual({});
+  });
+});
+
+describe('definitionLect', () => {
+  it('writes every key of every row, so a cleared value is really cleared', () => {
+    // The host merges lect arrays item by item; a key omitted from an item
+    // keeps whatever the stored item had.
+    const lect = definitionLect(watch({
+      steps: [{ action: 'click', selector: '.a', value: '', timeout: 1000 }],
+    }));
+    const step = (lect.step as Array<Record<string, unknown>>)[0];
+    expect(Object.keys(step).sort()).toEqual(['action', 'selector', 'timeout', 'value']);
+    const mapping = (lect.mapping as Array<Record<string, unknown>>)[0];
+    expect(Object.keys(mapping).sort()).toEqual([
+      'attribute', 'extract', 'field', 'multiple', 'selector', 'separator', 'transform',
+    ]);
+  });
+
+  it('leaves run bookkeeping alone so a save cannot roll back a run', () => {
+    const lect = definitionLect(watch({ lastHash: 'abc', runCount: 5 }));
+    expect(lect).not.toHaveProperty('last_hash');
+    expect(lect).not.toHaveProperty('run_count');
+    expect(lect).not.toHaveProperty('last_checked_at');
+  });
+
+  it('round-trips through watchFromPage', () => {
+    const original = watch({
+      url: 'https://example.com/a',
+      fetchMode: 'browser',
+      autoPublish: true,
+      intervalMinutes: 30,
+      steps: [{ action: 'scroll', selector: '', value: '3', timeout: 1500 }],
+    });
+    const parsed = watchFromPage(page(definitionLect(original)));
+    expect(parsed.url).toBe('https://example.com/a');
+    expect(parsed.fetchMode).toBe('browser');
+    expect(parsed.autoPublish).toBe(true);
+    expect(parsed.intervalMinutes).toBe(30);
+    expect(parsed.steps).toEqual(original.steps);
+    expect(parsed.mappings).toEqual(original.mappings);
+  });
+});
+
+describe('runLect', () => {
+  it('omits the change timestamp when nothing changed', () => {
+    const lect = runLect({ checkedAt: 'now', status: 'unchanged', runCount: 2, changeCount: 1 });
+    expect(lect).not.toHaveProperty('last_changed_at');
+    expect(lect.last_status).toBe('unchanged');
+  });
+
+  it('clears a previous error on a clean run', () => {
+    expect(runLect({ checkedAt: 'now', status: 'changed', runCount: 1, changeCount: 1 }).last_error).toBe('');
+  });
+});
+
+describe('isDue', () => {
+  const now = Date.parse('2026-08-15T12:00:00Z');
+
+  it('is due when never checked', () => {
+    expect(isDue(watch(), now)).toBe(true);
+  });
+
+  it('is not due before its own interval has elapsed', () => {
+    expect(isDue(watch({ lastCheckedAt: '2026-08-15T11:30:00Z', intervalMinutes: 60 }), now)).toBe(false);
+    expect(isDue(watch({ lastCheckedAt: '2026-08-15T10:30:00Z', intervalMinutes: 60 }), now)).toBe(true);
+  });
+
+  it('polls on the interval even when the link never changes', () => {
+    const stale = watch({ lastCheckedAt: '2026-08-15T10:00:00Z', lastChangedAt: '2020-01-01T00:00:00Z' });
+    expect(isDue(stale, now)).toBe(true);
+  });
+
+  it('skips paused and unconfigured watches', () => {
+    expect(isDue(watch({ status: 'paused' }), now)).toBe(false);
+    expect(isDue(watch({ url: '' }), now)).toBe(false);
+    expect(isDue(watch({ targetPageType: '' }), now)).toBe(false);
+    expect(isDue(watch({ mappings: [] }), now)).toBe(false);
+  });
+
+  it('treats an unparseable timestamp as due rather than never running again', () => {
+    expect(isDue(watch({ lastCheckedAt: 'yesterday-ish' }), now)).toBe(true);
+  });
+});
+
+describe('readiness', () => {
+  it('is empty for a complete watch', () => {
+    expect(readiness(watch())).toBe('');
+  });
+
+  it('names the first missing piece', () => {
+    expect(readiness(watch({ url: '' }))).toContain('link');
+    expect(readiness(watch({ targetPageType: '' }))).toContain('page type');
+    expect(readiness(watch({ mappings: [] }))).toContain('fields');
+  });
+
+  it('rejects a half-filled mapping row', () => {
+    const half = watch({
+      mappings: [{ selector: 'h1', extract: 'text', attribute: '', field: '', multiple: false, separator: '\n', transform: 'none' }],
+    });
+    expect(readiness(half)).toContain('selector and a target field');
+  });
+});
+
+describe('intervalFrom', () => {
+  it('never allows a watch to be polled faster than the sweep runs', () => {
+    expect(intervalFrom('1')).toBe(MIN_INTERVAL_MINUTES);
+    expect(intervalFrom('0')).toBe(DEFAULT_INTERVAL_MINUTES);
+    expect(intervalFrom('nonsense')).toBe(DEFAULT_INTERVAL_MINUTES);
+    expect(intervalFrom('120')).toBe(120);
+  });
+});

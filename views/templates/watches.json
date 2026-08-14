@@ -1,0 +1,4 @@
+{
+  "sections": { "main": { "type": "watches" } },
+  "order": ["main"]
+}

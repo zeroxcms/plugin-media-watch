@@ -1,0 +1,4 @@
+{
+  "sections": { "main": { "type": "watch-delete" } },
+  "order": ["main"]
+}

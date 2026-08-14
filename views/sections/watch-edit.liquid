@@ -1,0 +1,287 @@
+<div class="flex items-center justify-between gap-4 mb-4">
+  <div>
+    <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ watchesHref }}">Media watch</a>
+    <h1 class="text-2xl font-bold text-gray-900">{{ name }}
+      {% if paused %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">Paused</span>
+      {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">Active</span>{% endif %}
+    </h1>
+  </div>
+  <div class="flex items-center gap-2">
+    {% if statusAction != blank %}
+    <form method="post" action="{{ statusAction }}">
+      <input type="hidden" name="status" value="{{ nextStatus }}">
+      <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit">{{ statusLabel }}</button>
+    </form>
+    {% endif %}
+    {% if deleteHref != blank %}<a class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700" title="Delete watch" aria-label="Delete watch" href="{{ deleteHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg></a>{% endif %}
+  </div>
+</div>
+
+{% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{{ flash }}</p>{% endif %}
+{% if blocked != blank %}<p class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">{{ blocked }} This watch is not being checked yet.</p>{% endif %}
+
+{% if run %}
+<div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
+  <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+    <h2 class="text-sm font-semibold text-gray-900">{% if run.preview %}Preview{% else %}Run result{% endif %}</h2>
+    {% if run.tone == 'green' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ run.status }}</span>
+    {% elsif run.tone == 'red' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ run.status }}</span>
+    {% elsif run.tone == 'yellow' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">{{ run.status }}</span>
+    {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ run.status }}</span>{% endif %}
+  </div>
+  <div class="px-6 py-4">
+    <p class="text-sm text-gray-700">{{ run.message }}</p>
+    {% if run.error != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ run.error }}</p>{% endif %}
+    {% if run.changedFields != blank %}<p class="mt-2 text-xs text-gray-500">Changed: {{ run.changedFields }}</p>{% endif %}
+    {% if run.finalUrl != blank %}<p class="mt-1 text-xs text-gray-400 break-all">Fetched {{ run.finalUrl }}</p>{% endif %}
+  </div>
+
+  {% if run.values != empty %}
+  <div class="overflow-x-auto w-full border-t border-gray-100">
+    <table class="w-full min-w-[560px] text-left">
+      <thead class="bg-gray-50 border-b border-gray-200"><tr>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+      </tr></thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for value in run.values %}
+        <tr>
+          <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
+          <td class="px-6 py-3 text-sm {% if value.matches == 0 %}text-red-600{% else %}text-gray-500{% endif %}">{{ value.matches }}</td>
+          <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{% if value.empty %}<span class="text-gray-400">(nothing matched)</span>{% else %}{{ value.value }}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+
+  {% if run.steps != empty %}
+  <div class="px-6 py-4 border-t border-gray-100">
+    <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Steps</h3>
+    <ol class="space-y-1">
+      {% for step in run.steps %}
+      <li class="text-xs {% if step.ok %}text-gray-500{% else %}text-red-600{% endif %}">
+        <span class="font-mono">{{ step.action }}</span> {{ step.detail }}{% if step.error != blank %} — {{ step.error }}{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post" action="{{ action }}" data-watch-editor>
+
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
+    <h2 class="text-sm font-semibold text-gray-900">Source</h2>
+    <div>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor</label>
+      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="url" type="url" value="{{ url }}" required>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-name">Name</label>
+        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-name" name="name" type="text" value="{{ name }}">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">How to fetch</label>
+        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="fetch_mode" data-watch-mode>
+          <option value="http" {% unless isBrowser %}selected{% endunless %}>HTTP — plain request</option>
+          <option value="browser" {% if isBrowser %}selected{% endif %}>Browser — runs JavaScript</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">Check every (minutes)</label>
+        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-interval" name="interval" type="number" min="{{ minInterval }}" step="5" value="{{ interval }}">
+      </div>
+    </div>
+    <div>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-ua">User agent <span class="font-normal text-gray-400">(optional)</span></label>
+      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" id="watch-ua" name="user_agent" type="text" value="{{ userAgent }}" placeholder="Leave blank for the default">
+    </div>
+    <div>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-notes">Notes</label>
+      <textarea class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-notes" name="notes" rows="2">{{ notes }}</textarea>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-steps>
+    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+      <div>
+        <h2 class="text-sm font-semibold text-gray-900">Steps before capture</h2>
+        <p class="mt-1 text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them.</p>
+      </div>
+      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="step-add">Add step</button>
+    </div>
+    <div class="overflow-x-auto w-full">
+      <table class="w-full min-w-[720px] text-left">
+        <thead class="bg-gray-50 border-b border-gray-200"><tr>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Action</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Selector</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Timing (ms)</th>
+          <th class="px-6 py-3"></th>
+        </tr></thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for step in steps %}
+          <tr data-watch-step>
+            <td class="px-6 py-3">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_action" data-step-action aria-label="Step action">
+                {% for action in step.actions %}<option value="{{ action.value }}" {% if action.selected %}selected{% endif %}>{{ action.label }}</option>{% endfor %}
+              </select>
+            </td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="step_selector" type="text" value="{{ step.selector }}" placeholder="{% if step.usesSelector %}.load-more{% else %}—{% endif %}" aria-label="Step selector" data-step-selector></td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_value" type="text" value="{{ step.value }}" placeholder="{% if step.usesValue %}{{ step.valueLabel }}{% else %}—{% endif %}" aria-label="Step value" data-step-value></td>
+            <td class="px-6 py-3"><input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_timeout" type="number" min="100" step="100" value="{{ step.timeout }}" aria-label="{{ step.timeoutLabel }}"></td>
+            <td class="px-6 py-3 text-right">
+              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ step.removeOp }}" title="Remove step" aria-label="Remove step">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+              </button>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="px-6 py-8 text-center text-sm text-gray-400">No steps — the page is captured as soon as it loads.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
+    <h2 class="text-sm font-semibold text-gray-900">Target page</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">Page type</label>
+        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-page-type" name="target_page_type" required>
+          <option value="">Choose a page type…</option>
+          {% for pageType in pageTypes %}<option value="{{ pageType.value }}" {% if pageType.selected %}selected{% endif %}>{{ pageType.value }}</option>{% endfor %}
+        </select>
+        <p class="mt-1 text-xs text-gray-500">Save after changing this to load its fields below.</p>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-parent">Parent page id <span class="font-normal text-gray-400">(optional)</span></label>
+        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-parent" name="target_parent_id" type="number" min="1" value="{{ targetParentId }}">
+      </div>
+      <div>
+        <span class="block text-sm font-medium text-gray-700 mb-1">Draft page</span>
+        {% if targetPageHref != blank %}
+        <a class="inline-flex h-10 items-center text-sm text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">Open page #{{ targetPageId }}</a>
+        {% else %}
+        <span class="inline-flex h-10 items-center text-sm text-gray-400">Created on the first change</span>
+        {% endif %}
+      </div>
+    </div>
+    <label class="flex items-center gap-2 text-sm text-gray-700">
+      <input type="checkbox" name="auto_publish" value="1" class="rounded border-gray-300" {% if autoPublish %}checked{% endif %}>
+      Publish the draft automatically whenever the link changes
+    </label>
+  </div>
+
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-fields>
+    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+      <div>
+        <h2 class="text-sm font-semibold text-gray-900">Fields to capture</h2>
+        <p class="mt-1 text-sm text-gray-500">Each row takes what a CSS selector matches on the captured page and writes it into one field.</p>
+      </div>
+      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="map-add">Add field</button>
+    </div>
+    {% unless hasFields %}
+    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-50 border-b border-yellow-200">Choose a page type above and save — its fields then appear in the Field column.</p>
+    {% endunless %}
+    <div class="overflow-x-auto w-full">
+      <table class="w-full min-w-[720px] text-left">
+        <thead class="bg-gray-50 border-b border-gray-200"><tr>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Selector</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Take</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Into field</th>
+          <th class="px-6 py-3"></th>
+        </tr></thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for mapping in mappings %}
+          <tr data-watch-field>
+            <td class="px-6 py-3">
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_selector" type="text" value="{{ mapping.selector }}" placeholder="article h1" aria-label="CSS selector">
+            </td>
+            <td class="px-6 py-3">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_extract" data-map-extract aria-label="What to take">
+                {% for extract in mapping.extracts %}<option value="{{ extract.value }}" {% if extract.selected %}selected{% endif %}>{{ extract.value }}</option>{% endfor %}
+              </select>
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="Attribute name" data-map-attribute>
+            </td>
+            <td class="px-6 py-3">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_multiple" aria-label="Which matches">
+                {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.label }}</option>{% endfor %}
+              </select>
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches">
+            </td>
+            <td class="px-6 py-3">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_field" aria-label="Target field">
+                <option value="">Choose a field…</option>
+                {% for field in mapping.fields %}<option value="{{ field.value }}" {% if field.selected %}selected{% endif %}>{{ field.label }}</option>{% endfor %}
+                {% if mapping.fieldMissing %}<option value="{{ mapping.field }}" selected>{{ mapping.field }} (not in this page type)</option>{% endif %}
+              </select>
+              <select class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_transform" aria-label="Transform">
+                {% for transform in mapping.transformOptions %}<option value="{{ transform.value }}" {% if transform.selected %}selected{% endif %}>{{ transform.value }}</option>{% endfor %}
+              </select>
+            </td>
+            <td class="px-6 py-3 text-right">
+              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ mapping.removeOp }}" title="Remove field" aria-label="Remove field">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+              </button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2 mb-6">
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit" name="op" value="save">Save</button>
+    {% if previewAction != blank %}
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="save" formaction="{{ previewAction }}">Save &amp; preview</button>
+    {% endif %}
+    {% if runAction != blank %}
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="save" formaction="{{ runAction }}">Save &amp; run now</button>
+    {% endif %}
+    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ watchesHref }}">Back</a>
+  </div>
+</form>
+
+<div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
+  <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+    <h2 class="text-sm font-semibold text-gray-900">Last check</h2>
+    <span class="text-xs text-gray-500">{{ runCount }} run{% unless runCount == 1 %}s{% endunless %} · {{ changeCount }} change{% unless changeCount == 1 %}s{% endunless %}</span>
+  </div>
+  <div class="px-6 py-4">
+    {% if lastChecked == blank %}
+    <p class="text-sm text-gray-400">Not checked yet.</p>
+    {% else %}
+    <p class="text-sm text-gray-700">{{ lastStatus }} at {{ lastChecked }}{% if lastChanged != blank %} · last change {{ lastChanged }}{% endif %}</p>
+    {% if lastError != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ lastError }}</p>{% endif %}
+    {% endif %}
+  </div>
+  {% if lastValues != empty %}
+  <div class="overflow-x-auto w-full border-t border-gray-100">
+    <table class="w-full min-w-[560px] text-left">
+      <thead class="bg-gray-50 border-b border-gray-200"><tr>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Stored value</th>
+      </tr></thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for value in lastValues %}
+        <tr>
+          <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
+          <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{{ value.value }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+
+{% if canEdit %}<script src="{{ assetsBase }}/watch-editor.js" defer></script>{% endif %}

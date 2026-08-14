@@ -1,0 +1,61 @@
+{
+  "id": "media-watch",
+  "name": "Media Watch",
+  "version": "0.1.0",
+  "trustLevel": "trusted-ui",
+  "i18n": false,
+  "autoTenant": true,
+  "assets": [
+    { "path": "/assets/watch-editor.js", "label": "Media watch editor: add/remove step and field rows" }
+  ],
+  "nav": [
+    { "label": "Media watch", "href": "watches", "roles": ["admin", "editor", "moderator"] }
+  ],
+  "permissions": [
+    { "value": "media-watch:view", "label": "Media watch: view watches and run history" },
+    { "value": "media-watch:write", "label": "Media watch: create, edit and delete watches" },
+    { "value": "media-watch:run", "label": "Media watch: run a watch on demand" }
+  ],
+  "limits": [
+    {
+      "key": "max_watches",
+      "label": "Maximum watches",
+      "description": "Total number of monitored links.",
+      "page_type": "media_watch",
+      "scope": "total"
+    }
+  ],
+  "contentTypes": {
+    "blueprint": {
+      "media_watch": [
+        "@status",
+        "@url",
+        "@fetch_mode",
+        "@interval",
+        "@user_agent",
+        "@target_page_type",
+        "@target_page_id",
+        "@target_parent_id",
+        "@auto_publish",
+        "@last_checked_at",
+        "@last_changed_at",
+        "@last_status",
+        "@last_error",
+        "@last_hash",
+        "@last_values",
+        "@run_count",
+        "@change_count",
+        "name:text/title",
+        "notes:textarea",
+        {
+          "step": ["@action", "@selector", "@value", "@timeout"]
+        },
+        {
+          "mapping": ["@selector", "@extract", "@attribute", "@field", "@multiple", "@separator", "@transform"]
+        }
+      ]
+    },
+    "readTypes": ["*"],
+    "writeTypes": ["*"]
+  }
+}

@@ -1,0 +1,56 @@
+name = "worker-cms-plugin-media-watch"
+main = "src/index.ts"
+compatibility_date = "2026-07-14"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+
+# Admin view templates (LiquidJS + JSON templates, mirroring the CMS). The
+# Worker runs first for every request and reads these internally via the VIEWS
+# binding, so the files are never served publicly -- except the manifest-declared
+# /assets/* scripts, which the host re-fetches to hash and approve.
+[assets]
+directory = "./views"
+binding = "VIEWS"
+run_worker_first = true
+
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
+# ── Polling schedule ──────────────────────────────────────────────────────────
+# The sweep runs every 5 minutes and only picks up watches whose own
+# `interval` (minutes, per watch) has elapsed, so this is the finest polling
+# granularity any watch can have -- not how often a given link is fetched.
+[triggers]
+crons = ["*/5 * * * *"]
+
+# ── Browser Rendering ─────────────────────────────────────────────────────────
+# Required only for watches whose fetch mode is "browser" (JavaScript-rendered
+# pages and multi-step flows). Watches in "http" mode never touch it, so the
+# binding can be left out on a deployment that only monitors static pages --
+# browser-mode runs then fail with a clear "browser rendering not configured".
+# Browser Rendering is a paid Workers feature; see
+# https://developers.cloudflare.com/browser-rendering/
+[browser]
+binding = "BROWSER"
+
+# The CMS forwards this secret on every admin call, and this plugin sends it
+# back on every Plugin API call. Set it to THIS plugin's dedicated secret --
+# shown in the CMS admin under Plugins → Media Watch → Edit → Shared secret:
+#   wrangler secret put PLUGIN_SECRET
+
+# ── Multi-tenant mode (several CMS hosts → this one plugin) ───────────────────
+# The CMS enrolls and revokes itself through the SDK's auto-tenant protocol.
+# Create the namespace with `npm run kv:setup` (and `npm run kv:setup:preview`),
+# which fills in the id below. CMS_URL/PLUGIN_SECRET remain the local and legacy
+# single-tenant fallback.
+[[kv_namespaces]]
+binding = "TENANTS"
+id = "24e8672c32a74f489778fb0976afc9d7"
+
+[vars]
+# Base URL of the CMS Worker -- where this plugin reaches the Plugin API
+# ({CMS_URL}/__cms/*). In multi-tenant mode the per-tenant cmsUrl comes from the
+# TENANTS record instead.
+# CMS_URL = "http://localhost:8787"
+# Optional comma-separated allowlist of canonical CMS origins permitted to
+# enroll themselves.
+# TENANT_ENROLL_ORIGINS = ""
