@@ -1,20 +1,40 @@
 {
   "id": "media-watch",
   "name": "Media Watch",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "trustLevel": "trusted-ui",
   "i18n": false,
   "autoTenant": true,
   "assets": [
-    { "path": "/assets/watch-editor.js", "label": "Media watch editor: add/remove step and field rows" }
+    {
+      "path": "/assets/watch-editor.js",
+      "label": "Media watch editor: add/remove step and field rows"
+    }
   ],
   "nav": [
-    { "label": "Media watch", "href": "watches", "roles": ["admin", "editor", "moderator"] }
+    {
+      "label": "Media watch",
+      "href": "watches",
+      "roles": [
+        "admin",
+        "editor",
+        "moderator"
+      ]
+    }
   ],
   "permissions": [
-    { "value": "media-watch:view", "label": "Media watch: view watches and run history" },
-    { "value": "media-watch:write", "label": "Media watch: create, edit and delete watches" },
-    { "value": "media-watch:run", "label": "Media watch: run a watch on demand" }
+    {
+      "value": "media-watch:view",
+      "label": "Media watch: view watches and run history"
+    },
+    {
+      "value": "media-watch:write",
+      "label": "Media watch: create, edit and delete watches"
+    },
+    {
+      "value": "media-watch:run",
+      "label": "Media watch: run a watch on demand"
+    }
   ],
   "limits": [
     {
@@ -48,14 +68,38 @@
         "name:text/title",
         "notes:textarea",
         {
-          "step": ["@action", "@selector", "@value", "@timeout"]
+          "source": [
+            "@language",
+            "@url"
+          ]
         },
         {
-          "mapping": ["@selector", "@extract", "@attribute", "@field", "@multiple", "@separator", "@transform"]
+          "step": [
+            "@action",
+            "@selector",
+            "@value",
+            "@timeout"
+          ]
+        },
+        {
+          "mapping": [
+            "@selector",
+            "@extract",
+            "@attribute",
+            "@field",
+            "@index",
+            "@multiple",
+            "@separator",
+            "@transform"
+          ]
         }
       ]
     },
-    "readTypes": ["*"],
-    "writeTypes": ["*"]
+    "readTypes": [
+      "*"
+    ],
+    "writeTypes": [
+      "*"
+    ]
   }
 }

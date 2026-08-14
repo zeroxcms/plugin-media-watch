@@ -183,7 +183,7 @@
     <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
       <div>
         <h2 class="text-sm font-semibold text-gray-900">Fields to capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Each row takes what a CSS selector matches on the captured page and writes it into one field.</p>
+        <p class="mt-1 text-sm text-gray-500">Each row takes what a CSS selector matches on the captured page and writes it into one field. The selector matches a list, like <code class="bg-gray-100 px-1 py-0.5 rounded text-xs font-mono">querySelectorAll</code> — the index picks which one (0 is the first, -1 the last). Run a preview to see how many each selector matched.</p>
       </div>
       <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="map-add">Add field</button>
     </div>
@@ -212,10 +212,11 @@
               <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="Attribute name" data-map-attribute>
             </td>
             <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_multiple" aria-label="Which matches">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_multiple" data-map-multiple aria-label="Which matches">
                 {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.label }}</option>{% endfor %}
               </select>
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches">
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_index" type="number" step="1" value="{{ mapping.matchIndex }}" placeholder="0" aria-label="Match index" title="Which match to take: 0 is the first, -1 the last" data-map-index>
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches" title="Joins the matches when taking all of them" data-map-separator>
             </td>
             <td class="px-6 py-3">
               <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_field" aria-label="Target field">

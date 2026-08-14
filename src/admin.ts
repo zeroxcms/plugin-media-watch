@@ -39,6 +39,7 @@ import {
   STEP_ACTIONS,
   TRANSFORMS,
   definitionLect,
+  indexFrom,
   intervalFrom,
   positiveInt,
   readiness,
@@ -347,8 +348,9 @@ function mappingRow(
     // A mapping can outlive the page type it was written against; saying so is
     // more useful than silently dropping the row's value at run time.
     fieldMissing: mapping.field !== '' && !knownPaths.has(mapping.field),
+    matchIndex: mapping.index,
     multiples: [
-      { value: '', label: 'First match', selected: !mapping.multiple },
+      { value: '', label: 'One match', selected: !mapping.multiple },
       { value: '1', label: 'All matches', selected: mapping.multiple },
     ],
     separator: mapping.separator === '\n' ? '\\n' : mapping.separator,
@@ -480,6 +482,7 @@ function readMappings(form: FormData): WatchMapping[] {
   const extracts = form.getAll('map_extract').map(String);
   const attributes = form.getAll('map_attribute').map(String);
   const fields = form.getAll('map_field').map(String);
+  const indexes = form.getAll('map_index').map(String);
   const multiples = form.getAll('map_multiple').map(String);
   const separators = form.getAll('map_separator').map(String);
   const transforms = form.getAll('map_transform').map(String);
@@ -493,6 +496,7 @@ function readMappings(form: FormData): WatchMapping[] {
       extract: (EXTRACT_KINDS as string[]).includes(extract) ? extract as ExtractKind : 'text',
       attribute: (attributes[index] ?? '').trim(),
       field: (fields[index] ?? '').trim(),
+      index: indexFrom(indexes[index]),
       multiple: (multiples[index] ?? '') !== '',
       // `\n` is typed as an escape because a newline cannot be entered into a
       // single-line input.
@@ -582,16 +586,42 @@ async function deleteWatch(cms: CmsClient, watchId: number): Promise<Response> {
 
 export function cmsUnavailableView(views: Fetcher, error: unknown, jsonOnly: boolean): Promise<Response> {
   const notConfigured = error instanceof CmsNotConfiguredError;
-  const message = notConfigured
-    ? 'This plugin Worker has no CMS connection configured.'
-    : error instanceof CmsApiError
-      ? `The CMS refused the request (${error.status} ${error.code}). Media Watch needs read and write approval for the page types it targets — check Plugins → Media Watch → Page types.`
-      : `Could not reach the CMS: ${error instanceof Error ? error.message : String(error)}`;
   return adminView(views, 'Media watch', 'error', {
-    heading: 'Cannot reach the CMS',
-    message,
+    heading: notConfigured ? 'Cannot reach the CMS' : 'The CMS refused the request',
+    message: cmsErrorMessage(error),
     showConfig: notConfigured,
   }, jsonOnly);
+}
+
+/**
+ * Says what the CMS actually replied.
+ *
+ * Only a genuine authorization failure is blamed on page-type approval —
+ * attaching that advice to every error sends people to re-approve types that
+ * were never the problem.
+ */
+function cmsErrorMessage(error: unknown): string {
+  if (error instanceof CmsNotConfiguredError) {
+    return 'This plugin Worker has no CMS connection configured.';
+  }
+  if (!(error instanceof CmsApiError)) {
+    return `Could not reach the CMS: ${error instanceof Error ? error.message : String(error)}`;
+  }
+
+  const reply = `The CMS replied ${error.status} ${error.code}.`;
+  if (error.status === 403 || error.code === 'forbidden_page_type') {
+    return `${reply} Media Watch needs read and write approval for the page types it targets — check Plugins → Media Watch → Page types.`;
+  }
+  if (error.code === 'limit_exceeded') {
+    return `${reply} A configured limit has been reached, so nothing was saved. Remove some watches, or ask an administrator to raise the limit under Plugins → Limits.`;
+  }
+  if (error.code === 'version_conflict') {
+    return `${reply} The page changed while this was being saved. Reload and try again — and if this happens on every save, the host CMS needs the plugin-API update fix (its row-count check treats a written update as a conflict).`;
+  }
+  if (error.status === 404) {
+    return `${reply} The page this refers to no longer exists.`;
+  }
+  return reply;
 }
 
 function notFound(views: Fetcher, jsonOnly: boolean): Promise<Response> {
@@ -606,7 +636,7 @@ function blankStep(): WatchStep {
 }
 
 function blankMapping(): WatchMapping {
-  return { selector: '', extract: 'text', attribute: '', field: '', multiple: false, separator: '\n', transform: 'none' };
+  return { selector: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' };
 }
 
 function str(form: FormData, key: string): string {

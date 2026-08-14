@@ -32,6 +32,12 @@ export interface ExtractRequest {
   extract: ExtractKind;
   /** Attribute to read when `extract` is `attr`. */
   attribute?: string;
+  /**
+   * Which match to take, indexed like the `querySelectorAll` result the
+   * selector describes: 0 is the first, and a negative index counts back from
+   * the end. Ignored when `multiple` is set.
+   */
+  index?: number;
   multiple?: boolean;
   separator?: string;
   transform?: Transform;
@@ -46,6 +52,8 @@ export interface ExtractResult {
 }
 
 interface Frame {
+  key: string;
+  extract: ExtractKind;
   html: string;
   text: string;
   truncated: boolean;
@@ -71,11 +79,10 @@ export async function extractFromHtml(
     counts.set(request.key, 0);
   }
 
-  // Frames open while their element is being streamed. `skipNextElement`
-  // stops the universal handler from writing a matched element's own start tag
-  // into the frame that element just opened — a field wants inner HTML.
+  // Frames currently capturing. `pendingOpens` holds the ones opened by the
+  // element being handled right now, which the universal handler below adopts.
   const frames: Frame[] = [];
-  let skipNextElement = false;
+  let pendingOpens: Frame[] = [];
 
   const appendToFrames = (htmlChunk: string, textChunk: string): void => {
     for (const frame of frames) {
@@ -89,15 +96,24 @@ export async function extractFromHtml(
     }
   };
 
+  const closeFrames = (opened: Frame[]): void => {
+    for (const frame of opened) {
+      const index = frames.indexOf(frame);
+      if (index !== -1) frames.splice(index, 1);
+      collected.get(frame.key)!.push(frame.extract === 'html' ? frame.html : frame.text);
+    }
+  };
+
   const needsCapture = requests.some((request) => request.extract === 'text' || request.extract === 'html');
 
   let rewriter = new HTMLRewriter();
 
-  // Matched-element handlers first, so a matched element pushes its frame
-  // before the universal handler sees it and can flag itself to be skipped.
-  // Selectors are validated up front so one unusable row cannot take the
-  // whole run down: it is reported as zero matches and the other fields still
-  // update.
+  // Matched-element handlers are registered before the universal one, and
+  // handlers run in registration order, so an element's frames are always
+  // queued in `pendingOpens` by the time the universal handler sees it.
+  //
+  // Selectors are validated up front so one unusable row cannot take the whole
+  // run down: it is reported as zero matches and the other fields still update.
   const invalid = new Set<string>();
   for (const request of requests) {
     if (!selectorIsValid(request.selector)) {
@@ -119,24 +135,14 @@ export async function extractFromHtml(
           }
           if (request.extract === 'count') return;
 
-          const frame: Frame = { html: '', text: '', truncated: false };
+          // Only queued here. Closing is the universal handler's job: workerd
+          // keeps ONE end-tag callback per element, so a second `onEndTag` on
+          // the same element REPLACES the first — two mapping rows sharing a
+          // selector would leave the earlier row's frame open forever, and it
+          // would collect nothing at all.
+          const frame: Frame = { key: request.key, extract: request.extract, html: '', text: '', truncated: false };
           frames.push(frame);
-          skipNextElement = true;
-
-          const finish = (): void => {
-            const index = frames.indexOf(frame);
-            if (index !== -1) frames.splice(index, 1);
-            collected.get(request.key)!.push(request.extract === 'html' ? frame.html : frame.text);
-          };
-
-          // A void element never fires an end tag, so waiting for one would
-          // leave the frame open and swallow the rest of the page.
-          if (VOID_ELEMENTS.has(element.tagName.toLowerCase())) {
-            skipNextElement = false;
-            finish();
-            return;
-          }
-          element.onEndTag(() => finish());
+          pendingOpens.push(frame);
         },
       });
     } catch {
@@ -147,17 +153,24 @@ export async function extractFromHtml(
   if (needsCapture) {
     rewriter = rewriter.on('*', {
       element(element) {
-        if (skipNextElement) {
-          skipNextElement = false;
+        const tagName = element.tagName.toLowerCase();
+        const isVoid = VOID_ELEMENTS.has(tagName);
+
+        if (pendingOpens.length) {
+          // This element is the capture root for those frames, so its own start
+          // tag is not part of their inner HTML.
+          const opened = pendingOpens;
+          pendingOpens = [];
+          // A void element fires no end tag; waiting for one would leave the
+          // frame open and swallow the rest of the page.
+          if (isVoid) closeFrames(opened);
+          else element.onEndTag(() => closeFrames(opened));
           return;
         }
-        if (frames.length === 0) return;
 
-        const tagName = element.tagName.toLowerCase();
+        if (frames.length === 0) return;
         appendToFrames(serializeStartTag(element, tagName), '');
-        if (!VOID_ELEMENTS.has(tagName)) {
-          element.onEndTag(() => appendToFrames(`</${tagName}>`, ''));
-        }
+        if (!isVoid) element.onEndTag(() => appendToFrames(`</${tagName}>`, ''));
       },
       text(chunk) {
         if (frames.length === 0) return;
@@ -184,10 +197,26 @@ export async function extractFromHtml(
       return { key: request.key, value: String(matches), matches };
     }
     const values = (collected.get(request.key) ?? []).map((value) => normalize(value, request.extract));
-    const chosen = request.multiple ? values : values.slice(0, 1);
+    // Every match is collected either way, so `matches` still reports the true
+    // total — an editor picking an index needs to see how many there were.
+    const chosen = request.multiple ? values : valueAt(values, request.index ?? 0);
     const joined = chosen.join(request.separator ?? '\n');
     return { key: request.key, value: applyTransform(joined, request.transform ?? 'none'), matches };
   });
+}
+
+/**
+ * The single match an index selects, as a 0- or 1-element list.
+ *
+ * Indexing follows the `querySelectorAll` result the selector describes, with
+ * negatives counting back from the end. An index past either end yields
+ * nothing rather than silently falling back to the first match — a mapping
+ * that asks for the 5th item and gets the 1st would quietly write the wrong
+ * content into the page.
+ */
+function valueAt(values: string[], index: number): string[] {
+  const position = index < 0 ? values.length + index : index;
+  return position >= 0 && position < values.length ? [values[position]] : [];
 }
 
 /** Whether the runtime accepts a selector — used to validate the editor's input. */

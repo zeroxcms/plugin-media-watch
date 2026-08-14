@@ -3,6 +3,7 @@ import {
   DEFAULT_INTERVAL_MINUTES,
   MIN_INTERVAL_MINUTES,
   definitionLect,
+  indexFrom,
   intervalFrom,
   isDue,
   readiness,
@@ -48,7 +49,7 @@ function watch(overrides: Partial<Watch> = {}): Watch {
     steps: [],
     mappings: [{
       selector: 'h1', extract: 'text', attribute: '', field: 'title',
-      multiple: false, separator: '\n', transform: 'none',
+      index: 0, multiple: false, separator: '\n', transform: 'none',
     }],
     lastCheckedAt: '',
     lastChangedAt: '',
@@ -64,12 +65,33 @@ function watch(overrides: Partial<Watch> = {}): Watch {
 
 describe('watchFromPage', () => {
   it('ignores the empty rows the host seeds into every nested block', () => {
-    // blueprintToLect seeds `step: [{}]` and `mapping: [{}]` on create and
-    // merges them under the plugin's own lect, so counting raw items would
-    // report a step and a field that nobody configured.
-    const parsed = watchFromPage(page({ url: 'https://x.test', step: [{}], mapping: [{}] }));
-    expect(parsed.steps).toEqual([]);
-    expect(parsed.mappings).toEqual([]);
+    // blueprintToLect seeds one item into every nested block on create, with
+    // every field set to '', and merges it under the plugin's own lect — so
+    // counting raw items reports a step and a field nobody configured.
+    const seeded = watchFromPage(page({ url: 'https://x.test', step: [{}], mapping: [{}] }));
+    expect(seeded.steps).toEqual([]);
+    expect(seeded.mappings).toEqual([]);
+
+    const allBlank = watchFromPage(page({
+      step: [{ action: '', selector: '', value: '', timeout: '' }],
+      mapping: [{ selector: '', extract: '', attribute: '', field: '', index: '', multiple: '', separator: '', transform: '' }],
+    }));
+    expect(allBlank.steps).toEqual([]);
+    expect(allBlank.mappings).toEqual([]);
+  });
+
+  it('keeps a row the editor just added but has not filled in yet', () => {
+    // Pressing "Add field" writes a row that is blank in the fields a person
+    // types into, but carries the defaults `definitionLect` stamps. Dropping it
+    // on the way back made the button look like it did nothing.
+    const added = definitionLect(watch({
+      steps: [{ action: 'wait_for_selector', selector: '', value: '', timeout: 5000 }],
+      mappings: [{ selector: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
+    }));
+    const parsed = watchFromPage(page(added));
+    expect(parsed.steps).toHaveLength(1);
+    expect(parsed.mappings).toHaveLength(1);
+    expect(parsed.mappings[0].selector).toBe('');
   });
 
   it('keeps rows that carry real data alongside seeded blanks', () => {
@@ -89,6 +111,18 @@ describe('watchFromPage', () => {
     expect(parsed.steps[0].action).toBe('wait');
     expect(parsed.mappings[0].extract).toBe('text');
     expect(parsed.mappings[0].transform).toBe('none');
+  });
+
+  it('reads a match index, defaulting to the first match', () => {
+    const parsed = watchFromPage(page({
+      mapping: [
+        { selector: 'a', field: 'x', index: '3' },
+        { selector: 'b', field: 'y' },
+        { selector: 'c', field: 'z', index: '-1' },
+        { selector: 'd', field: 'w', index: 'nonsense' },
+      ],
+    }));
+    expect(parsed.mappings.map((m) => m.index)).toEqual([3, 0, -1, 0]);
   });
 
   it('reads the page name column, not just the localized blueprint field', () => {
@@ -112,7 +146,7 @@ describe('definitionLect', () => {
     expect(Object.keys(step).sort()).toEqual(['action', 'selector', 'timeout', 'value']);
     const mapping = (lect.mapping as Array<Record<string, unknown>>)[0];
     expect(Object.keys(mapping).sort()).toEqual([
-      'attribute', 'extract', 'field', 'multiple', 'selector', 'separator', 'transform',
+      'attribute', 'extract', 'field', 'index', 'multiple', 'selector', 'separator', 'transform',
     ]);
   });
 
@@ -195,9 +229,36 @@ describe('readiness', () => {
 
   it('rejects a half-filled mapping row', () => {
     const half = watch({
-      mappings: [{ selector: 'h1', extract: 'text', attribute: '', field: '', multiple: false, separator: '\n', transform: 'none' }],
+      mappings: [{ selector: 'h1', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
     });
     expect(readiness(half)).toContain('selector and a target field');
+  });
+
+  it('ignores a wholly blank row, which is just an empty form row', () => {
+    const blank = { selector: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    const complete = { selector: 'h1', extract: 'text' as const, attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    expect(readiness(watch({ mappings: [complete, blank] }))).toBe('');
+    // ...but a watch with nothing BUT blank rows still has nothing to do.
+    expect(readiness(watch({ mappings: [blank] }))).toContain('fields');
+  });
+
+  it('does not consider a watch due when every row is blank', () => {
+    const blank = { selector: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    expect(isDue(watch({ mappings: [blank] }), Date.now())).toBe(false);
+  });
+});
+
+describe('indexFrom', () => {
+  it('defaults a blank or unparseable index to the first match', () => {
+    expect(indexFrom('')).toBe(0);
+    expect(indexFrom(undefined)).toBe(0);
+    expect(indexFrom('later')).toBe(0);
+  });
+
+  it('keeps negatives so -1 can mean the last match', () => {
+    expect(indexFrom('-1')).toBe(-1);
+    expect(indexFrom('2')).toBe(2);
+    expect(indexFrom('2.9')).toBe(2);
   });
 });
 

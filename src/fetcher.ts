@@ -20,6 +20,9 @@ const MAX_HTML_BYTES = 5 * 1024 * 1024;
 /** Ceiling on one browser session, well inside the Worker's own budget. */
 const MAX_SESSION_MS = 55_000;
 
+/** How long to let a page's own scripts settle before capturing it. */
+const SETTLE_MS = 15_000;
+
 export interface StepLog {
   action: string;
   detail: string;
@@ -128,7 +131,7 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
     if (options.userAgent) await page.setUserAgent(options.userAgent);
     await page.setViewport({ width: 1280, height: 900 });
 
-    await page.goto(url.toString(), { waitUntil: 'domcontentloaded', timeout: remaining(deadline, 30_000) });
+    await openPage(page, url.toString(), deadline);
     logs.push({ action: 'goto', detail: url.toString(), ok: true });
 
     for (const step of options.steps) {
@@ -156,13 +159,40 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
 
 type BrowserPage = Awaited<ReturnType<Awaited<ReturnType<typeof puppeteer.launch>>['newPage']>>;
 
+/** The slice of a page `openPage` drives, so it can be exercised without a browser. */
+export interface PageLike {
+  goto(url: string, options?: { waitUntil?: 'domcontentloaded'; timeout?: number }): Promise<unknown>;
+  waitForNetworkIdle(options?: { idleTime?: number; timeout?: number }): Promise<void>;
+}
+
+/**
+ * Opens a URL and waits for the page to finish rendering *itself*.
+ *
+ * The whole point of browser mode is content that only exists after the page's
+ * own JavaScript has run, so returning at `domcontentloaded` — when the
+ * document is parsed but a single-page app has rendered nothing but its shell —
+ * captures an empty page and every selector reports zero matches.
+ *
+ * Network idle is therefore waited for as a separate, *non-fatal* step: plenty
+ * of real pages keep a socket busy forever (analytics beacons, long polling,
+ * live chat), and on those the content is long since rendered by the time the
+ * wait gives up. A watch that needs to be exact about the moment should add a
+ * `wait_for_selector` step instead of relying on either heuristic.
+ */
+export async function openPage(page: PageLike, url: string, deadline: number): Promise<void> {
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: remaining(deadline, 30_000) });
+  await page
+    .waitForNetworkIdle({ idleTime: 500, timeout: remaining(deadline, SETTLE_MS) })
+    .catch(() => undefined);
+}
+
 async function runStep(page: BrowserPage, step: WatchStep, deadline: number): Promise<StepLog> {
   const timeout = remaining(deadline, step.timeout);
   const detail = step.selector || step.value || String(step.timeout);
   try {
     switch (step.action) {
       case 'goto':
-        await page.goto(requireHttpUrl(step.value).toString(), { waitUntil: 'domcontentloaded', timeout });
+        await openPage(page, requireHttpUrl(step.value).toString(), deadline);
         break;
       case 'wait':
         await sleep(Math.min(step.timeout, timeout));

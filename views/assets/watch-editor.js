@@ -44,13 +44,22 @@
   function bindField(row) {
     if (row.dataset.bound === '1') return;
     row.dataset.bound = '1';
-    var select = row.querySelector('[data-map-extract]');
-    if (!select) return;
+    var extract = row.querySelector('[data-map-extract]');
+    var multiple = row.querySelector('[data-map-multiple]');
+    if (!extract && !multiple) return;
 
     var apply = function () {
-      setUsed(row.querySelector('[data-map-attribute]'), select.value === 'attr');
+      if (extract) setUsed(row.querySelector('[data-map-attribute]'), extract.value === 'attr');
+      if (multiple) {
+        // Index picks one of the matches; separator joins them all. Exactly
+        // one of the two is meaningful at a time.
+        var all = multiple.value !== '';
+        setUsed(row.querySelector('[data-map-index]'), !all);
+        setUsed(row.querySelector('[data-map-separator]'), all);
+      }
     };
-    select.addEventListener('change', apply);
+    if (extract) extract.addEventListener('change', apply);
+    if (multiple) multiple.addEventListener('change', apply);
     apply();
   }
 

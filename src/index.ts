@@ -103,7 +103,17 @@ export default {
     const rest = path.slice('/__plugin/admin'.length).replace(/^\/+/, '');
     const segments = rest ? rest.split('/').filter(Boolean) : [];
 
-    // The proxy also fetches assets through the admin path.
+    // Both of these come through the admin path, and neither is a watch
+    // action, so they resolve before the permission gate below.
+    //
+    // `views` is the one the browser uses: the host serves client-view files
+    // to the page from /admin/plugins/<id>/views/*, and proxies them here as
+    // /__plugin/admin/views/*. Without this branch the template request falls
+    // through to the watch handler, which answers with list data — the
+    // renderer then finds no `order` key and draws an empty page.
+    if (segments[0] === 'views') {
+      return serveViewAsset(env.VIEWS, `/${segments.slice(1).join('/')}`, { bareLiquidSnippets: true });
+    }
     if (segments[0] === 'assets') {
       return serveViewAsset(env.VIEWS, `/${segments.join('/')}`);
     }

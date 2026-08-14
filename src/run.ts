@@ -12,7 +12,7 @@ import { CmsApiError, type CmsClient, type ContentMeta, type CmsPage } from './c
 import { buildPagePatch } from './fields';
 import { FetchFailedError, fetchWatchContent, type StepLog } from './fetcher';
 import { extractFromHtml, type ExtractRequest } from './extract';
-import { runLect, readiness, type Watch } from './watch';
+import { activeMappings, runLect, readiness, type Watch } from './watch';
 import type { BrowserWorker } from '@cloudflare/puppeteer';
 
 export type RunStatus = 'changed' | 'unchanged' | 'preview' | 'skipped' | 'error';
@@ -86,11 +86,16 @@ export async function runWatch(
   // Requests are keyed by row index, because two rows may legitimately target
   // the same field (a fallback selector); the later row then wins, matching the
   // order the editor sees.
-  const requests: ExtractRequest[] = watch.mappings.map((mapping, index) => ({
-    key: String(index),
+  // Unfinished rows are skipped rather than run: an empty selector matches
+  // nothing and an empty field has nowhere to go, so including them would only
+  // add a blank value under a blank field name.
+  const mappings = activeMappings(watch);
+  const requests: ExtractRequest[] = mappings.map((mapping, row) => ({
+    key: String(row),
     selector: mapping.selector,
     extract: mapping.extract,
     attribute: mapping.attribute,
+    index: mapping.index,
     multiple: mapping.multiple,
     separator: mapping.separator,
     transform: mapping.transform,
@@ -100,7 +105,7 @@ export async function runWatch(
   const values: Record<string, string> = {};
   const matches: Record<string, number> = {};
   for (const result of extracted) {
-    const mapping = watch.mappings[Number(result.key)];
+    const mapping = mappings[Number(result.key)];
     if (!mapping) continue;
     values[mapping.field] = result.value;
     matches[mapping.field] = result.matches;

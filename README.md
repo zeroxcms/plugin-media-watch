@@ -44,6 +44,15 @@ Browser Rendering is a paid Workers feature and needs the `BROWSER` binding in
 `wrangler.toml`. Without it, HTTP-mode watches work normally and a browser-mode
 run fails with a message saying so.
 
+Browser mode waits for the page to render **itself** before capturing: the
+document load, then up to 15s of network idle. Returning at document load would
+capture a single-page app's empty shell and report zero matches everywhere,
+which is the whole reason browser mode exists. The idle wait is non-fatal —
+analytics beacons, long polling and live chat keep a socket busy indefinitely,
+and on those pages the content rendered long before the wait gave up. When the
+exact moment matters, add a `wait_for_selector` step rather than relying on
+either heuristic.
+
 ### Steps
 
 | Action | Uses | Notes |
@@ -70,10 +79,29 @@ for. The whole session is capped at 55 seconds.
 | `attr` | one attribute (`href`, `src`, `content`, …), entity-decoded |
 | `count` | how many elements matched |
 
-Plus: first match or all matches (with a separator — type `\n` for a newline), and
-an optional transform (`lower`, `upper`, `number`, `strip_tags`). `number` pulls
-the first number out of surrounding text, so `US$ 1,234.50 / night` becomes
-`1234.50`.
+A selector matches a **list**, exactly like `document.querySelectorAll`, so each
+row also says which of the matches it wants:
+
+| Matches | Uses | Result |
+| --- | --- | --- |
+| One match | **Index** | the match at that position |
+| All matches | **Separator** | every match, joined |
+
+The index is 0-based like the `querySelectorAll` result it describes: `0` is the
+first match, `2` the third, and a negative index counts back from the end, so
+`-1` is the last. An index past either end yields nothing rather than falling
+back to the first match — a row asking for the 5th item and silently getting the
+1st would write the wrong content into the page. The run and preview panels
+always report the **full** match count, so you can see there were 7 and pick
+among them.
+
+Several rows may share one selector — `.price` at index 0 into one field and
+index 1 into another, or the text of a link into one field and its `href` into
+another.
+
+Separators take `\n` for a newline. Each row can also apply a transform
+(`lower`, `upper`, `number`, `strip_tags`); `number` pulls the first number out
+of surrounding text, so `US$ 1,234.50 / night` becomes `1234.50`.
 
 Targets are the chosen page type's fields, plus two page columns: `$name` (the
 page name) and `$slug` (its URL). Localized fields are written in the host's

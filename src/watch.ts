@@ -55,6 +55,13 @@ export const TRANSFORMS: Transform[] = ['none', 'lower', 'upper', 'number', 'str
 export const MIN_INTERVAL_MINUTES = 5;
 export const DEFAULT_INTERVAL_MINUTES = 60;
 
+/** One language's source page. */
+export interface WatchSource {
+  /** CMS language code, e.g. `en` or `zh-hant`. */
+  language: string;
+  url: string;
+}
+
 export interface WatchStep {
   action: StepAction;
   /** CSS selector for click / type / select / wait_for_selector. */
@@ -72,7 +79,13 @@ export interface WatchMapping {
   attribute: string;
   /** Target field: a blueprint path, or `$name` / `$slug` for page columns. */
   field: string;
-  /** Keep every match rather than only the first. */
+  /**
+   * Which match to take when `multiple` is false, indexed like the
+   * `querySelectorAll` result the selector describes: 0 is the first match, and
+   * a negative index counts back from the end (-1 is the last).
+   */
+  index: number;
+  /** Keep every match rather than only the one at `index`. */
   multiple: boolean;
   /** Joiner for multiple matches. */
   separator: string;
@@ -86,6 +99,12 @@ export interface Watch {
   status: WatchStatus;
   url: string;
   fetchMode: FetchMode;
+  /**
+   * Extra languages to fetch, beyond `url`, which is always the default
+   * language's page. Localized fields are filled per language from these; a
+   * non-localized field only ever takes the default language's value.
+   */
+  sources: WatchSource[];
   intervalMinutes: number;
   userAgent: string;
   targetPageType: string;
@@ -121,6 +140,7 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
     status: attr(lect, 'status') === 'paused' ? 'paused' : 'active',
     url: attr(lect, 'url').trim(),
     fetchMode: attr(lect, 'fetch_mode') === 'browser' ? 'browser' : 'http',
+    sources: realItems(items(lect, 'source')).map(sourceFromItem),
     intervalMinutes: intervalFrom(attr(lect, 'interval')),
     userAgent: attr(lect, 'user_agent').trim(),
     targetPageType: attr(lect, 'target_page_type').trim(),
@@ -128,8 +148,8 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
     targetParentId: positiveInt(attr(lect, 'target_parent_id')),
     autoPublish: isTrue(attr(lect, 'auto_publish')),
     notes: localized(lect, 'notes', defaultLanguage),
-    steps: realItems(items(lect, 'step'), ['action']).map(stepFromItem),
-    mappings: realItems(items(lect, 'mapping'), ['selector', 'field']).map(mappingFromItem),
+    steps: realItems(items(lect, 'step')).map(stepFromItem),
+    mappings: realItems(items(lect, 'mapping')).map(mappingFromItem),
     lastCheckedAt: attr(lect, 'last_checked_at'),
     lastChangedAt: attr(lect, 'last_changed_at'),
     lastStatus: attr(lect, 'last_status'),
@@ -142,17 +162,28 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
 }
 
 /**
- * Item rows that hold real data.
+ * Item rows this plugin actually wrote.
  *
- * A row counts only when at least one of `keys` is non-blank, which is what
- * separates an author's row from the empty one `blueprintToLect` seeds into
- * every nested block on page create.
+ * `blueprintToLect` seeds one item into every nested block on page create, with
+ * *every* field set to `''`, and merges it under whatever the plugin created —
+ * so counting raw rows reports a step and a field nobody configured.
+ *
+ * The test is therefore "does this row carry any value at all", not "is the
+ * selector filled in". A row the editor just added is blank in the fields a
+ * person types into, but never blank overall: `definitionLect` always stamps
+ * `extract`, `transform` and `index` with real defaults. Testing the typed-in
+ * fields instead would throw away every freshly added row on the way back —
+ * pressing "Add field" would appear to do nothing at all.
  */
-function realItems(
-  rows: Array<Record<string, unknown>>,
-  keys: string[],
-): Array<Record<string, unknown>> {
-  return rows.filter((row) => keys.some((key) => String(row[key] ?? '').trim() !== ''));
+function realItems(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  return rows.filter((row) => Object.values(row).some((value) => String(value ?? '').trim() !== ''));
+}
+
+function sourceFromItem(row: Record<string, unknown>): WatchSource {
+  return {
+    language: String(row.language ?? '').trim(),
+    url: String(row.url ?? '').trim(),
+  };
 }
 
 function stepFromItem(row: Record<string, unknown>): WatchStep {
@@ -173,6 +204,7 @@ function mappingFromItem(row: Record<string, unknown>): WatchMapping {
     extract: EXTRACT_KINDS.includes(extract) ? extract : 'text',
     attribute: String(row.attribute ?? '').trim(),
     field: String(row.field ?? '').trim(),
+    index: indexFrom(row.index),
     multiple: isTrue(String(row.multiple ?? '')),
     separator: typeof row.separator === 'string' && row.separator !== '' ? row.separator : '\n',
     transform: TRANSFORMS.includes(transform) ? transform : 'none',
@@ -203,6 +235,10 @@ export function definitionLect(watch: Omit<Watch, 'id' | 'slug'>, defaultLanguag
     notes: { [defaultLanguage]: watch.notes },
     // Every key of every row, blank included: the host merges arrays item by
     // item, so an omitted key would silently keep the previous row's value.
+    source: watch.sources.map((source) => ({
+      language: source.language,
+      url: source.url,
+    })),
     step: watch.steps.map((step) => ({
       action: step.action,
       selector: step.selector,
@@ -214,6 +250,7 @@ export function definitionLect(watch: Omit<Watch, 'id' | 'slug'>, defaultLanguag
       extract: mapping.extract,
       attribute: mapping.attribute,
       field: mapping.field,
+      index: String(mapping.index),
       multiple: mapping.multiple ? '1' : '',
       separator: mapping.separator,
       transform: mapping.transform,
@@ -248,6 +285,36 @@ export function runLect(patch: {
 
 // ── Scheduling ────────────────────────────────────────────────────────────────
 
+/** How many language sources one watch may carry, the default included. */
+export const MAX_SOURCE_LANGUAGES = 5;
+
+/**
+ * Every page this watch fetches, default language first.
+ *
+ * `url` is always the default language's source; the `source` rows add others.
+ * Rows without both a language and a URL are unfinished and dropped, a language
+ * is never fetched twice, and the default language cannot be redefined by a row
+ * — otherwise a watch could quietly stop fetching its own primary link.
+ */
+export function watchSources(watch: Pick<Watch, 'url' | 'sources'>, defaultLanguage: string): WatchSource[] {
+  const sources: WatchSource[] = [{ language: defaultLanguage, url: watch.url }];
+  const seen = new Set([defaultLanguage]);
+  for (const source of watch.sources) {
+    if (!source.language || !source.url || seen.has(source.language)) continue;
+    seen.add(source.language);
+    sources.push(source);
+  }
+  return sources.slice(0, MAX_SOURCE_LANGUAGES);
+}
+
+/**
+ * The mapping rows that can actually run: a selector to look for and a field to
+ * put it in. A row missing either is an unfinished form row, not an instruction.
+ */
+export function activeMappings(watch: Pick<Watch, 'mappings'>): WatchMapping[] {
+  return watch.mappings.filter((mapping) => mapping.selector !== '' && mapping.field !== '');
+}
+
 /**
  * Whether the sweep should fetch this watch now.
  *
@@ -257,7 +324,7 @@ export function runLect(patch: {
  */
 export function isDue(watch: Watch, now = Date.now()): boolean {
   if (watch.status !== 'active') return false;
-  if (!watch.url || !watch.targetPageType || watch.mappings.length === 0) return false;
+  if (!watch.url || !watch.targetPageType || activeMappings(watch).length === 0) return false;
   if (!watch.lastCheckedAt) return true;
   const last = Date.parse(watch.lastCheckedAt);
   if (!Number.isFinite(last)) return true;
@@ -268,9 +335,15 @@ export function isDue(watch: Watch, now = Date.now()): boolean {
 export function readiness(watch: Watch): string {
   if (!watch.url) return 'No link to monitor yet.';
   if (!watch.targetPageType) return 'No page type selected.';
-  if (watch.mappings.length === 0) return 'No fields mapped yet.';
-  const unmapped = watch.mappings.filter((mapping) => !mapping.selector || !mapping.field);
-  if (unmapped.length) return 'Every field mapping needs both a selector and a target field.';
+  // A half-filled row is a mistake worth naming, and naming it comes first: it
+  // is the likely reason there are no usable rows, and "No fields mapped yet"
+  // would be baffling to someone looking at a row they just typed a selector
+  // into. A wholly blank row is just an empty form row and says nothing.
+  const halfFilled = watch.mappings.filter(
+    (mapping) => (mapping.selector === '') !== (mapping.field === ''),
+  );
+  if (halfFilled.length) return 'Every field mapping needs both a selector and a target field.';
+  if (activeMappings(watch).length === 0) return 'No fields mapped yet.';
   return '';
 }
 
@@ -286,6 +359,16 @@ export function timeoutFrom(value: unknown): number {
   const ms = Math.floor(Number(value));
   if (!Number.isFinite(ms) || ms <= 0) return 5000;
   return Math.min(30_000, ms);
+}
+
+/**
+ * A match index. Blank and unparseable both mean "the first match", which is
+ * what an editor who never touches the field expects; negatives are kept so
+ * `-1` can mean "the last match".
+ */
+export function indexFrom(value: unknown): number {
+  const index = Math.trunc(Number(value));
+  return Number.isFinite(index) ? index : 0;
 }
 
 export function positiveInt(value: unknown): number {

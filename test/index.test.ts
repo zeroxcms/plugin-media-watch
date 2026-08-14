@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTenantCache } from '@lionrockjs/worker-cms-plugin';
 import worker from '../src/index';
@@ -15,15 +16,19 @@ interface PluginEnv {
 
 const plugin = worker as { fetch(request: Request, env: PluginEnv): Promise<Response> };
 
-/** Stands in for the [assets] binding — only /assets/* reads through it. */
+// Stands in for the [assets] binding, serving the real files from views/ so
+// these tests fail on a template that was renamed or never shipped. Inlined at
+// build time by vite — workerd has no filesystem to read them from.
+const VIEW_FILES = import.meta.glob('../views/**/*', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+
 function views(): Fetcher {
   return {
     async fetch(input: RequestInfo | URL): Promise<Response> {
       const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-      if (url.pathname === '/assets/watch-editor.js') {
-        return new Response('(function () { "use strict"; }());');
-      }
-      return new Response('not found', { status: 404 });
+      const body = VIEW_FILES[`../views${url.pathname}`];
+      return body === undefined
+        ? new Response('not found', { status: 404 })
+        : new Response(body);
     },
   } as unknown as Fetcher;
 }
@@ -76,6 +81,56 @@ describe('discovery', () => {
   it('does not expose view templates as public assets', async () => {
     const response = await plugin.fetch(get('/views/sections/watch-edit.liquid'), env());
     expect(response.status).toBe(404);
+  });
+});
+
+describe('client-view files', () => {
+  // Two different callers, two different paths, and only one of them is the
+  // browser: the host's server-side view resolver asks for /__plugin/views/*,
+  // while the page itself loads templates through the admin proxy, which asks
+  // for /__plugin/admin/views/*. Missing the second renders a blank page —
+  // the JSON template is answered with list data, which has no `order` key.
+  const files = [
+    '/templates/watches.json',
+    '/templates/watch-edit.json',
+    '/sections/watches.liquid',
+    '/sections/watch-edit.liquid',
+  ];
+
+  it('serves them on the resolver path', async () => {
+    for (const file of files) {
+      const response = await plugin.fetch(get(`/__plugin/views${file}`), env());
+      expect(response.status, file).toBe(200);
+    }
+  });
+
+  it('serves them on the admin-proxy path the browser actually uses', async () => {
+    for (const file of files) {
+      const response = await plugin.fetch(
+        get(`/__plugin/admin/views${file}`, { 'x-plugin-secret': SECRET }),
+        env(),
+      );
+      expect(response.status, file).toBe(200);
+      if (file.endsWith('.json')) {
+        const body = await response.json() as { order?: string[] };
+        // The renderer draws nothing without this, which is the blank page.
+        expect(body.order?.length, file).toBeTruthy();
+      }
+    }
+  });
+
+  it('every template names a section file that exists', async () => {
+    for (const file of files.filter((name) => name.endsWith('.json'))) {
+      const response = await plugin.fetch(get(`/__plugin/views${file}`), env());
+      const body = await response.json() as { sections: Record<string, { type: string }>; order: string[] };
+      for (const key of body.order) {
+        const section = await plugin.fetch(
+          get(`/__plugin/views/sections/${body.sections[key].type}.liquid`),
+          env(),
+        );
+        expect(section.status, body.sections[key].type).toBe(200);
+      }
+    }
   });
 });
 
@@ -183,6 +238,7 @@ describe('admin routing', () => {
 
     expect(response.status).toBe(200);
     const body = await response.json() as { message: string };
+    expect(body.message).toContain('403');
     expect(body.message).toContain('approval');
   });
 });

@@ -56,8 +56,8 @@ function watch(overrides: Partial<Watch> = {}): Watch {
     notes: '',
     steps: [],
     mappings: [
-      { selector: '.headline', extract: 'text', attribute: '', field: 'title', multiple: false, separator: '\n', transform: 'none' },
-      { selector: '.summary', extract: 'text', attribute: '', field: 'body', multiple: false, separator: '\n', transform: 'none' },
+      { selector: '.headline', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
+      { selector: '.summary', extract: 'text', attribute: '', field: 'body', index: 0, multiple: false, separator: '\n', transform: 'none' },
     ],
     lastCheckedAt: '',
     lastChangedAt: '',
@@ -181,6 +181,23 @@ describe('runWatch', () => {
 
     expect(result.status).toBe('changed');
     expect(called('PUT', '/pages/55')).toBeDefined();
+  });
+
+  it('honours a mapping index end to end', async () => {
+    // Guards the wiring, not the extractor: `index` is optional on the extract
+    // request, so forgetting to pass it here type-checks and silently returns
+    // the first match instead.
+    pageHtml = '<html><body><ul><li class="row">first</li><li class="row">second</li><li class="row">third</li></ul></body></html>';
+    const result = await runWatch(cms(), {}, watch({
+      mappings: [
+        { selector: '.row', extract: 'text', attribute: '', field: 'title', index: 1, multiple: false, separator: '\n', transform: 'none' },
+        { selector: '.row', extract: 'text', attribute: '', field: 'body', index: -1, multiple: false, separator: '\n', transform: 'none' },
+      ],
+    }), META, { dryRun: true });
+
+    expect(result.values).toEqual({ title: 'second', body: 'third' });
+    // The count stays the full match total so the editor can pick an index.
+    expect(result.matches).toEqual({ title: 3, body: 3 });
   });
 
   it('reports which fields changed', async () => {

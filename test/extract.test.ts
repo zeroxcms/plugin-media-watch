@@ -68,6 +68,44 @@ describe('extractFromHtml', () => {
     expect(all.matches).toBe(3);
   });
 
+  it('picks a match by index, like the querySelectorAll list it describes', async () => {
+    expect((await one('.tags li', { index: 0 })).value).toBe('alpha');
+    expect((await one('.tags li', { index: 1 })).value).toBe('beta');
+    expect((await one('.tags li', { index: 2 })).value).toBe('gamma');
+  });
+
+  it('counts back from the end for a negative index', async () => {
+    expect((await one('.tags li', { index: -1 })).value).toBe('gamma');
+    expect((await one('.tags li', { index: -3 })).value).toBe('alpha');
+  });
+
+  it('yields nothing for an index past either end, never a wrong element', async () => {
+    // Falling back to the first match would quietly write the wrong content
+    // into the page, which is worse than writing nothing.
+    const past = await one('.tags li', { index: 9 });
+    expect(past.value).toBe('');
+    expect(past.matches).toBe(3);
+    expect((await one('.tags li', { index: -4 })).value).toBe('');
+  });
+
+  it('still reports the true match count when an index narrows to one', async () => {
+    // The editor needs the total to choose an index at all.
+    expect((await one('.tags li', { index: 1 })).matches).toBe(3);
+  });
+
+  it('ignores the index when taking all matches', async () => {
+    const all = await one('.tags li', { index: 2, multiple: true, separator: '|' });
+    expect(all.value).toBe('alpha|beta|gamma');
+  });
+
+  it('applies the index to attributes too', async () => {
+    const [result] = await extractFromHtml(
+      '<ul class="l"><li><a href="/one">1</a></li><li><a href="/two">2</a></li></ul>',
+      [{ key: 'k', selector: '.l a', extract: 'attr', attribute: 'href', index: 1 }],
+    );
+    expect(result.value).toBe('/two');
+  });
+
   it('counts matches', async () => {
     const result = await one('.tags li', { extract: 'count' });
     expect(result.value).toBe('3');
@@ -123,6 +161,43 @@ describe('extractFromHtml', () => {
   it('leaves an unknown entity alone rather than mangling it', () => {
     expect(decodeEntities('a &notarealentity; b')).toBe('a &notarealentity; b');
     expect(decodeEntities('plain text')).toBe('plain text');
+  });
+
+  it('serves two requests that share one selector', async () => {
+    // workerd keeps a single end-tag callback per element, so registering one
+    // per request made the second replace the first — the earlier request's
+    // frame never closed and it collected nothing while still counting matches.
+    // Two rows pointing at the same selector is ordinary (different index, or
+    // text into one field and an attribute into another).
+    const results = await extractFromHtml(PAGE, [
+      { key: 'first', selector: '.tags li', extract: 'text', index: 0 },
+      { key: 'last', selector: '.tags li', extract: 'text', index: -1 },
+      { key: 'all', selector: '.tags li', extract: 'text', multiple: true, separator: '|' },
+    ]);
+    expect(results.map((result) => [result.key, result.value, result.matches])).toEqual([
+      ['first', 'alpha', 3],
+      ['last', 'gamma', 3],
+      ['all', 'alpha|beta|gamma', 3],
+    ]);
+  });
+
+  it('mixes text and attribute requests on one selector', async () => {
+    const results = await extractFromHtml(PAGE, [
+      { key: 'text', selector: '.more', extract: 'text' },
+      { key: 'href', selector: '.more', extract: 'attr', attribute: 'href' },
+      { key: 'html', selector: '.more', extract: 'html' },
+    ]);
+    expect(results.map((result) => result.value)).toEqual(['Read more', '/read/1', 'Read more']);
+  });
+
+  it('captures nested matches of the same selector independently', async () => {
+    const html = '<div class="box">outer <div class="box">inner</div></div>';
+    const results = await extractFromHtml(html, [
+      { key: 'all', selector: '.box', extract: 'text', multiple: true, separator: ' / ' },
+    ]);
+    // The inner element closes first, so it is collected first.
+    expect(results[0].value).toBe('inner / outer inner');
+    expect(results[0].matches).toBe(2);
   });
 
   it('handles several selectors in one pass', async () => {
