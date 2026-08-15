@@ -27,14 +27,18 @@ import {
   CmsNotConfiguredError,
   PLUGIN_ID,
   WATCH_PAGE_TYPE,
+  type CmsPage,
   type ContentMeta,
 } from './cms';
 import { fieldLabel, selectableFields } from './fields';
+import type { LanguageValues } from './watch';
 import { forbidden, type WatchAdminAccess } from './permissions';
 import { runWatch, type RunEnv, type RunResult } from './run';
 import {
   DEFAULT_INTERVAL_MINUTES,
   EXTRACT_KINDS,
+  MAPPING_SOURCES,
+  MAX_SOURCE_LANGUAGES,
   MIN_INTERVAL_MINUTES,
   STEP_ACTIONS,
   TRANSFORMS,
@@ -46,17 +50,23 @@ import {
   timeoutFrom,
   watchFromPage,
   type ExtractKind,
+  type MappingSource,
   type StepAction,
   type Transform,
   type Watch,
   type WatchMapping,
+  type WatchSource,
   type WatchStep,
+  type WatchTarget,
 } from './watch';
 import { adminView, redirect } from '@lionrockjs/worker-cms-plugin';
 
 export const ADMIN_BASE = `/admin/plugins/${PLUGIN_ID}`;
 
 const WATCHES_PER_PAGE = 100;
+
+/** How many existing pages the index→page picker offers. */
+const PAGE_CHOICES = 200;
 
 /** What each step action actually uses, so the editor can label its inputs. */
 const STEP_HINTS: Record<StepAction, { label: string; selector: boolean; value: string; timeoutLabel: string }> = {
@@ -66,7 +76,7 @@ const STEP_HINTS: Record<StepAction, { label: string; selector: boolean; value: 
   click: { label: 'Click', selector: true, value: '', timeoutLabel: 'Timeout (ms)' },
   type: { label: 'Type text', selector: true, value: 'Text', timeoutLabel: 'Timeout (ms)' },
   select: { label: 'Select option', selector: true, value: 'Option value', timeoutLabel: 'Timeout (ms)' },
-  scroll: { label: 'Scroll down', selector: false, value: 'Screens (1-20)', timeoutLabel: 'Pause (ms)' },
+  scroll: { label: 'Scroll to bottom (infinite scroll)', selector: false, value: 'Max scrolls (blank = 10)', timeoutLabel: 'Pause each (ms)' },
   press: { label: 'Press key', selector: false, value: 'Key (e.g. Enter)', timeoutLabel: 'Timeout (ms)' },
 };
 
@@ -146,7 +156,7 @@ async function watchesList(
       targetPageType: watch.targetPageType,
       autoPublish: watch.autoPublish,
       interval: `${watch.intervalMinutes} min`,
-      lastChecked: shortTime(watch.lastCheckedAt),
+      lastChecked: watch.lastCheckedAt,
       lastStatus: watch.lastStatus,
       statusTone: statusTone(watch.lastStatus),
       changeCount: watch.changeCount,
@@ -190,6 +200,8 @@ async function createWatch(request: Request, cms: CmsClient): Promise<Response> 
       targetParentId: 0,
       autoPublish: str(form, 'auto_publish') !== '',
       notes: '',
+      sources: [],
+      targets: [],
       // One blank field row, so the editor opens on something to fill in
       // rather than on an empty table with a button.
       steps: [],
@@ -224,11 +236,20 @@ async function watchEditor(
 
   const meta = await cms.contentMeta();
   const watch = watchFromPage(page, meta.defaultLanguage);
+  // Candidate pages for the index→page picker. Only fetched when a page type is
+  // chosen, and best-effort: an unreadable type must not take the editor down
+  // with it, it just leaves the picker empty.
+  const candidates = watch.targetPageType
+    ? await cms.list(watch.targetPageType, { limit: PAGE_CHOICES }).then(
+      (result) => result.pages,
+      () => [],
+    )
+    : [];
   return adminView(
     views,
     watch.name || 'Watch',
     'watch-edit',
-    editorData(watch, meta, url.searchParams.get('flash') ?? '', access, run),
+    editorData(watch, meta, url.searchParams.get('flash') ?? '', access, candidates, run),
     jsonOnly,
   );
 }
@@ -238,6 +259,7 @@ function editorData(
   meta: ContentMeta,
   flash: string,
   access: WatchAdminAccess,
+  candidates: CmsPage[],
   run?: RunResult,
 ): Record<string, unknown> {
   const fields = selectableFields(meta.fields[watch.targetPageType] ?? []);
@@ -293,18 +315,78 @@ function editorData(
 
     lastStatus: watch.lastStatus,
     statusTone: statusTone(watch.lastStatus),
-    lastChecked: shortTime(watch.lastCheckedAt),
-    lastChanged: shortTime(watch.lastChangedAt),
+    lastChecked: watch.lastCheckedAt,
+    lastChanged: watch.lastChangedAt,
     lastError: watch.lastError,
     runCount: watch.runCount,
     changeCount: watch.changeCount,
-    lastValues: Object.entries(watch.lastValues).map(([field, value]) => ({
-      field: fieldLabel(field),
-      value: truncate(value, 400),
-    })),
+    // Flattened for display, labelled by language only when there is more than
+    // one — a single-language watch should not grow a column that never varies.
+    lastValues: flattenStored(watch.lastValues),
+
+    targets: targetRows(watch, candidates),
+    canAddPage: access.canEdit,
+    hasCandidates: candidates.length > 0,
+    sources: sourceRows(watch, meta),
+    canAddLanguage: access.canEdit && watch.sources.length < MAX_SOURCE_LANGUAGES - 1,
+    defaultLanguage: meta.defaultLanguage,
+    hasLanguages: meta.languages.length > 1,
 
     run: run ? runPanel(run) : null,
   };
+}
+
+function flattenStored(stored: LanguageValues): Array<Record<string, unknown>> {
+  const languages = Object.keys(stored);
+  const single = languages.length <= 1;
+  const rows: Array<Record<string, unknown>> = [];
+  for (const language of languages) {
+    for (const [field, value] of Object.entries(stored[language])) {
+      rows.push({
+        field: single ? fieldLabel(field) : `${fieldLabel(field)} (${language})`,
+        value: truncate(value, 400),
+      });
+    }
+  }
+  return rows;
+}
+
+/**
+ * The index→page rows.
+ *
+ * A page the picker no longer lists (deleted, retyped, or past the fetch cap)
+ * is kept as its own selected option rather than silently rebinding the row to
+ * whatever sorts first — that would repoint a watch at the wrong page.
+ */
+function targetRows(watch: Watch, candidates: CmsPage[]): Array<Record<string, unknown>> {
+  const known = new Set(candidates.map((page) => page.id));
+  return watch.targets.map((target, row) => ({
+    row,
+    index: target.index,
+    pageId: target.pageId,
+    missingPage: target.pageId > 0 && !known.has(target.pageId),
+    pages: candidates.map((page) => ({
+      value: page.id,
+      label: `${page.name} (#${page.id})`,
+      selected: page.id === target.pageId,
+    })),
+    pageHref: target.pageId > 0 ? `/admin/pages/${target.pageId}/edit` : '',
+    removeOp: `page-del-${row}`,
+  }));
+}
+
+function sourceRows(watch: Watch, meta: ContentMeta): Array<Record<string, unknown>> {
+  const others = meta.languages.filter((language) => language !== meta.defaultLanguage);
+  return watch.sources.map((source, index) => ({
+    index,
+    url: source.url,
+    languages: others.map((language) => ({ value: language, selected: language === source.language })),
+    // A language the CMS no longer offers is kept visible rather than silently
+    // reassigned to whatever happens to sort first.
+    unknownLanguage: source.language !== '' && !others.includes(source.language),
+    language: source.language,
+    removeOp: `lang-del-${index}`,
+  }));
 }
 
 function stepRow(step: WatchStep, index: number): Record<string, unknown> {
@@ -336,6 +418,13 @@ function mappingRow(
   return {
     index,
     selector: mapping.selector,
+    isJson: mapping.source === 'json',
+    sources: MAPPING_SOURCES.map((source) => ({
+      value: source,
+      label: source === 'json' ? 'JSON (API)' : 'HTML (CSS)',
+      selected: source === mapping.source,
+    })),
+    from: mapping.from,
     extracts: EXTRACT_KINDS.map((kind) => ({ value: kind, selected: kind === mapping.extract })),
     usesAttribute: mapping.extract === 'attr',
     attribute: mapping.attribute,
@@ -371,19 +460,36 @@ function runPanel(run: RunResult): Record<string, unknown> {
     preview: run.status === 'preview',
     published: run.published,
     publishError: run.publishError,
-    finalUrl: run.finalUrl,
-    changedFields: run.changedFields.map(fieldLabel).join(', '),
-    values: Object.entries(run.values).map(([field, value]) => ({
-      field: fieldLabel(field),
-      matches: run.matches[field] ?? 0,
-      empty: value === '',
-      value: truncate(value, 400),
-    })),
-    steps: run.steps.map((step) => ({
-      action: step.action,
-      detail: truncate(step.detail, 120),
-      ok: step.ok,
-      error: step.error ?? '',
+    changedFields: run.changedFields.join(', '),
+    // One block per language source, so a translated watch shows which page
+    // produced which value instead of merging them into one ambiguous table.
+    multilingual: run.languages.length > 1,
+    languages: run.languages.map((entry) => ({
+      language: entry.language,
+      url: entry.url,
+      finalUrl: entry.finalUrl,
+      error: entry.error,
+      // One block per destination page when the watch maps pages to indexes,
+      // so it is obvious which page each value is headed for.
+      jsonSources: entry.jsonSources,
+      hasJsonSources: entry.jsonSources.length > 0,
+      multiTarget: entry.targets.length > 1,
+      targets: entry.targets.map((target) => ({
+        index: target.index,
+        pageId: target.pageId,
+        values: Object.entries(target.values).map(([field, value]) => ({
+          field: fieldLabel(field),
+          matches: target.matches[field] ?? 0,
+          empty: value === '',
+          value: truncate(value, 400),
+        })),
+      })),
+      steps: entry.steps.map((step) => ({
+        action: step.action,
+        detail: truncate(step.detail, 120),
+        ok: step.ok,
+        error: step.error ?? '',
+      })),
     })),
   };
 }
@@ -426,10 +532,18 @@ async function persistForm(
 ): Promise<{ watch: Watch; flash: string }> {
   const form = await request.formData();
 
+  const targets = readTargets(form);
+  const sources = readSources(form);
   const steps = readSteps(form);
   const mappings = readMappings(form);
   const op = str(form, 'op');
 
+  if (op === 'page-add') targets.push({ index: targets.length, pageId: 0 });
+  const removedTarget = op.startsWith('page-del-') ? Number(op.slice('page-del-'.length)) : -1;
+  if (removedTarget >= 0) targets.splice(removedTarget, 1);
+  if (op === 'lang-add' && sources.length < MAX_SOURCE_LANGUAGES - 1) sources.push({ language: '', url: '' });
+  const removedSource = op.startsWith('lang-del-') ? Number(op.slice('lang-del-'.length)) : -1;
+  if (removedSource >= 0) sources.splice(removedSource, 1);
   if (op === 'step-add') steps.push(blankStep());
   if (op === 'map-add') mappings.push(blankMapping());
   const removedStep = op.startsWith('step-del-') ? Number(op.slice('step-del-'.length)) : -1;
@@ -449,18 +563,42 @@ async function persistForm(
     targetPageType: str(form, 'target_page_type').trim(),
     targetParentId: positiveInt(str(form, 'target_parent_id')),
     autoPublish: str(form, 'auto_publish') !== '',
+    targets,
+    sources,
     steps,
     mappings,
   };
 
   await cms.update(watchId, { name, lect: definitionLect(next, meta.defaultLanguage) });
 
-  const flash = op === 'step-add' ? 'Step added.'
+  const flash = op === 'page-add' ? 'Page row added.'
+    : removedTarget >= 0 ? 'Page row removed.'
+    : op === 'lang-add' ? 'Language added.'
+    : removedSource >= 0 ? 'Language removed.'
+    : op === 'step-add' ? 'Step added.'
     : op === 'map-add' ? 'Field added.'
     : removedStep >= 0 ? 'Step removed.'
     : removedMapping >= 0 ? 'Field removed.'
     : 'Saved.';
   return { watch: next, flash };
+}
+
+function readTargets(form: FormData): WatchTarget[] {
+  const indexes = form.getAll('target_index').map(String);
+  const pageIds = form.getAll('target_page').map(String);
+  return indexes.map((index, row) => ({
+    index: indexFrom(index),
+    pageId: positiveInt(pageIds[row]),
+  }));
+}
+
+function readSources(form: FormData): WatchSource[] {
+  const languages = form.getAll('source_language').map(String);
+  const urls = form.getAll('source_url').map(String);
+  return languages.map((language, index) => ({
+    language: language.trim(),
+    url: (urls[index] ?? '').trim(),
+  }));
 }
 
 function readSteps(form: FormData): WatchStep[] {
@@ -479,6 +617,8 @@ function readSteps(form: FormData): WatchStep[] {
 
 function readMappings(form: FormData): WatchMapping[] {
   const selectors = form.getAll('map_selector').map(String);
+  const sources = form.getAll('map_source').map(String);
+  const froms = form.getAll('map_from').map(String);
   const extracts = form.getAll('map_extract').map(String);
   const attributes = form.getAll('map_attribute').map(String);
   const fields = form.getAll('map_field').map(String);
@@ -491,8 +631,11 @@ function readMappings(form: FormData): WatchMapping[] {
     const extract = extracts[index] ?? 'text';
     const transform = transforms[index] ?? 'none';
     const separator = separators[index] ?? '';
+    const source = sources[index] ?? '';
     return {
       selector: selector.trim(),
+      source: (MAPPING_SOURCES as string[]).includes(source) ? source as MappingSource : 'dom',
+      from: (froms[index] ?? '').trim(),
       extract: (EXTRACT_KINDS as string[]).includes(extract) ? extract as ExtractKind : 'text',
       attribute: (attributes[index] ?? '').trim(),
       field: (fields[index] ?? '').trim(),
@@ -636,7 +779,7 @@ function blankStep(): WatchStep {
 }
 
 function blankMapping(): WatchMapping {
-  return { selector: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' };
+  return { selector: '', source: 'dom', from: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' };
 }
 
 function str(form: FormData, key: string): string {
@@ -647,10 +790,6 @@ function str(form: FormData, key: string): string {
 function withFlash(path: string, message: string): string {
   const separator = path.includes('?') ? '&' : '?';
   return `${path}${separator}flash=${encodeURIComponent(message)}`;
-}
-
-function shortTime(value: string): string {
-  return value ? value.replace('T', ' ').slice(0, 16) : '';
 }
 
 /** Maps a run status onto the badge colours the host stylesheet already emits. */

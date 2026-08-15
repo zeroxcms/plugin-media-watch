@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_INTERVAL_MINUTES,
+  MAX_SOURCE_LANGUAGES,
   MIN_INTERVAL_MINUTES,
   definitionLect,
   indexFrom,
@@ -8,7 +9,9 @@ import {
   isDue,
   readiness,
   runLect,
+  activeTargets,
   watchFromPage,
+  watchSources,
   type Watch,
 } from '../src/watch';
 import type { CmsPage } from '../src/cms';
@@ -39,16 +42,18 @@ function watch(overrides: Partial<Watch> = {}): Watch {
     status: 'active',
     url: 'https://example.com',
     fetchMode: 'http',
+    sources: [],
     intervalMinutes: 60,
     userAgent: '',
     targetPageType: 'article',
     targetPageId: 0,
     targetParentId: 0,
+    targets: [],
     autoPublish: false,
     notes: '',
     steps: [],
     mappings: [{
-      selector: 'h1', extract: 'text', attribute: '', field: 'title',
+      selector: 'h1', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title',
       index: 0, multiple: false, separator: '\n', transform: 'none',
     }],
     lastCheckedAt: '',
@@ -74,10 +79,35 @@ describe('watchFromPage', () => {
 
     const allBlank = watchFromPage(page({
       step: [{ action: '', selector: '', value: '', timeout: '' }],
-      mapping: [{ selector: '', extract: '', attribute: '', field: '', index: '', multiple: '', separator: '', transform: '' }],
+      mapping: [{ selector: '', source: '', from: '', extract: '', attribute: '', field: '', index: '', multiple: '', separator: '', transform: '' }],
     }));
     expect(allBlank.steps).toEqual([]);
     expect(allBlank.mappings).toEqual([]);
+  });
+
+  it('ignores the host metadata a seeded row carries', () => {
+    // Exactly what `blueprintToLect` writes, `_weight` included. That zero
+    // stringifies to "0", so a naive "any value present" test reads every
+    // seeded row as filled in — which silently gave every watch a phantom step
+    // and a phantom page row, and the page row then blocked the whole run.
+    const seeded = watchFromPage(page({
+      target: [{ _weight: 0, index: '', page_id: '' }],
+      source: [{ _weight: 0, language: '', url: '' }],
+      step: [{ _weight: 0, action: '', selector: '', value: '', timeout: '' }],
+      mapping: [{ _weight: 0, selector: '', source: '', from: '', extract: '', attribute: '', field: '', index: '', multiple: '', separator: '', transform: '' }],
+    }));
+    expect(seeded.targets).toEqual([]);
+    expect(seeded.sources).toEqual([]);
+    expect(seeded.steps).toEqual([]);
+    expect(seeded.mappings).toEqual([]);
+    expect(readiness({ ...seeded, url: 'https://x.test', targetPageType: 'article' })).toBe('No fields mapped yet.');
+  });
+
+  it('still keeps a row that carries data alongside the metadata', () => {
+    const parsed = watchFromPage(page({
+      target: [{ _weight: 0, index: '2', page_id: '77' }],
+    }));
+    expect(parsed.targets).toEqual([{ index: 2, pageId: 77 }]);
   });
 
   it('keeps a row the editor just added but has not filled in yet', () => {
@@ -86,7 +116,7 @@ describe('watchFromPage', () => {
     // on the way back made the button look like it did nothing.
     const added = definitionLect(watch({
       steps: [{ action: 'wait_for_selector', selector: '', value: '', timeout: 5000 }],
-      mappings: [{ selector: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
+      mappings: [{ selector: '', source: 'dom', from: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
     }));
     const parsed = watchFromPage(page(added));
     expect(parsed.steps).toHaveLength(1);
@@ -130,8 +160,30 @@ describe('watchFromPage', () => {
   });
 
   it('parses stored run values and treats corrupt JSON as empty', () => {
-    expect(watchFromPage(page({ last_values: '{"title":"Hi"}' })).lastValues).toEqual({ title: 'Hi' });
+    expect(watchFromPage(page({ last_values: '{"en":{"title":"Hi"}}' }), 'en').lastValues)
+      .toEqual({ en: { title: 'Hi' } });
     expect(watchFromPage(page({ last_values: 'not json' })).lastValues).toEqual({});
+  });
+
+  it('reads the pre-multilingual flat snapshot as the default language', () => {
+    // Without this, upgrading a watch would read as "everything changed" and
+    // rewrite (and possibly republish) every target page on the next run.
+    expect(watchFromPage(page({ last_values: '{"title":"Hi"}' }), 'zh-hant').lastValues)
+      .toEqual({ 'zh-hant': { title: 'Hi' } });
+  });
+
+  it('reads extra language sources and drops unfinished rows', () => {
+    const parsed = watchFromPage(page({
+      source: [
+        { language: 'en', url: 'https://example.com/en' },
+        { language: '', url: '' },
+        { language: 'ja', url: '' },
+      ],
+    }));
+    expect(parsed.sources).toEqual([
+      { language: 'en', url: 'https://example.com/en' },
+      { language: 'ja', url: '' },
+    ]);
   });
 });
 
@@ -146,7 +198,7 @@ describe('definitionLect', () => {
     expect(Object.keys(step).sort()).toEqual(['action', 'selector', 'timeout', 'value']);
     const mapping = (lect.mapping as Array<Record<string, unknown>>)[0];
     expect(Object.keys(mapping).sort()).toEqual([
-      'attribute', 'extract', 'field', 'index', 'multiple', 'selector', 'separator', 'transform',
+      'attribute', 'extract', 'field', 'from', 'index', 'multiple', 'selector', 'separator', 'source', 'transform',
     ]);
   });
 
@@ -229,22 +281,89 @@ describe('readiness', () => {
 
   it('rejects a half-filled mapping row', () => {
     const half = watch({
-      mappings: [{ selector: 'h1', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
+      mappings: [{ selector: 'h1', source: 'dom', from: '', extract: 'text', attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' }],
     });
     expect(readiness(half)).toContain('selector and a target field');
   });
 
   it('ignores a wholly blank row, which is just an empty form row', () => {
-    const blank = { selector: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
-    const complete = { selector: 'h1', extract: 'text' as const, attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    const blank = { selector: '', source: 'dom' as const, from: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    const complete = { selector: 'h1', source: 'dom' as const, from: '', extract: 'text' as const, attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
     expect(readiness(watch({ mappings: [complete, blank] }))).toBe('');
     // ...but a watch with nothing BUT blank rows still has nothing to do.
     expect(readiness(watch({ mappings: [blank] }))).toContain('fields');
   });
 
   it('does not consider a watch due when every row is blank', () => {
-    const blank = { selector: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
+    const blank = { selector: '', source: 'dom' as const, from: '', extract: 'text' as const, attribute: '', field: '', index: 0, multiple: false, separator: '\n', transform: 'none' as const };
     expect(isDue(watch({ mappings: [blank] }), Date.now())).toBe(false);
+  });
+});
+
+describe('activeTargets', () => {
+  const target = (index: number, pageId: number) => ({ index, pageId });
+
+  it('keeps only rows that name a page', () => {
+    expect(activeTargets(watch({ targets: [target(0, 11), target(1, 0)] })))
+      .toEqual([target(0, 11)]);
+  });
+
+  it('keeps the first row for a repeated index', () => {
+    // Two pages fed from the same match would both be written from the same
+    // values and the later one would silently win.
+    expect(activeTargets(watch({ targets: [target(0, 11), target(0, 22), target(1, 33)] })))
+      .toEqual([target(0, 11), target(1, 33)]);
+  });
+
+  it('is empty for a watch that keeps a single draft', () => {
+    expect(activeTargets(watch())).toEqual([]);
+  });
+});
+
+describe('watchSources', () => {
+  it('always fetches the primary link as the default language, first', () => {
+    const sources = watchSources(watch({ url: 'https://x.test/zh', sources: [] }), 'zh-hant');
+    expect(sources).toEqual([{ language: 'zh-hant', url: 'https://x.test/zh' }]);
+  });
+
+  it('adds the configured languages after it', () => {
+    const sources = watchSources(watch({
+      url: 'https://x.test/zh',
+      sources: [{ language: 'en', url: 'https://x.test/en' }],
+    }), 'zh-hant');
+    expect(sources).toEqual([
+      { language: 'zh-hant', url: 'https://x.test/zh' },
+      { language: 'en', url: 'https://x.test/en' },
+    ]);
+  });
+
+  it('never lets a row redefine or duplicate the default language', () => {
+    // Otherwise a watch could quietly stop fetching its own primary link.
+    const sources = watchSources(watch({
+      url: 'https://x.test/zh',
+      sources: [
+        { language: 'zh-hant', url: 'https://elsewhere.test' },
+        { language: 'en', url: 'https://x.test/en' },
+        { language: 'en', url: 'https://x.test/en-2' },
+      ],
+    }), 'zh-hant');
+    expect(sources).toEqual([
+      { language: 'zh-hant', url: 'https://x.test/zh' },
+      { language: 'en', url: 'https://x.test/en' },
+    ]);
+  });
+
+  it('skips rows missing a language or a URL', () => {
+    const sources = watchSources(watch({
+      url: 'https://x.test/zh',
+      sources: [{ language: 'en', url: '' }, { language: '', url: 'https://x.test/?' }],
+    }), 'zh-hant');
+    expect(sources).toHaveLength(1);
+  });
+
+  it('caps how many pages one run will fetch', () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ language: `l${i}`, url: `https://x.test/${i}` }));
+    expect(watchSources(watch({ sources: many }), 'en')).toHaveLength(MAX_SOURCE_LANGUAGES);
   });
 });
 

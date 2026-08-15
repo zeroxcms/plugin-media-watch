@@ -47,17 +47,19 @@ function watch(overrides: Partial<Watch> = {}): Watch {
     status: 'active',
     url: PAGE_URL,
     fetchMode: 'http',
+    sources: [],
     intervalMinutes: 60,
     userAgent: '',
     targetPageType: 'article',
     targetPageId: 0,
     targetParentId: 0,
+    targets: [],
     autoPublish: false,
     notes: '',
     steps: [],
     mappings: [
-      { selector: '.headline', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
-      { selector: '.summary', extract: 'text', attribute: '', field: 'body', index: 0, multiple: false, separator: '\n', transform: 'none' },
+      { selector: '.headline', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
+      { selector: '.summary', source: 'dom', from: '', extract: 'text', attribute: '', field: 'body', index: 0, multiple: false, separator: '\n', transform: 'none' },
     ],
     lastCheckedAt: '',
     lastChangedAt: '',
@@ -162,8 +164,8 @@ describe('runWatch', () => {
     existingPages.add(55);
     const result = await runWatch(cms(), {}, watch({
       targetPageId: 55,
-      lastHash: await hashValues(values),
-      lastValues: values,
+      lastHash: await hashValues({ en: values }),
+      lastValues: { en: values },
     }), META, {});
 
     expect(result.status).toBe('unchanged');
@@ -176,7 +178,7 @@ describe('runWatch', () => {
     const values = { title: 'Quarterly results', body: 'Revenue up 12%.' };
     existingPages.add(55);
     const result = await runWatch(cms(), {}, watch({
-      targetPageId: 55, lastHash: await hashValues(values), lastValues: values,
+      targetPageId: 55, lastHash: await hashValues({ en: values }), lastValues: { en: values },
     }), META, { force: true });
 
     expect(result.status).toBe('changed');
@@ -190,8 +192,8 @@ describe('runWatch', () => {
     pageHtml = '<html><body><ul><li class="row">first</li><li class="row">second</li><li class="row">third</li></ul></body></html>';
     const result = await runWatch(cms(), {}, watch({
       mappings: [
-        { selector: '.row', extract: 'text', attribute: '', field: 'title', index: 1, multiple: false, separator: '\n', transform: 'none' },
-        { selector: '.row', extract: 'text', attribute: '', field: 'body', index: -1, multiple: false, separator: '\n', transform: 'none' },
+        { selector: '.row', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title', index: 1, multiple: false, separator: '\n', transform: 'none' },
+        { selector: '.row', source: 'dom', from: '', extract: 'text', attribute: '', field: 'body', index: -1, multiple: false, separator: '\n', transform: 'none' },
       ],
     }), META, { dryRun: true });
 
@@ -200,10 +202,254 @@ describe('runWatch', () => {
     expect(result.matches).toEqual({ title: 3, body: 3 });
   });
 
+  it('fetches one page per language and writes each into its own slot', async () => {
+    const pages: Record<string, string> = {
+      'https://source.test/zh': '<h1 class="headline">季度業績</h1><div class="summary">收入增長</div>',
+      'https://source.test/en': '<h1 class="headline">Quarterly results</h1><div class="summary">Revenue up</div>',
+    };
+    const fetched: string[] = [];
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (pages[href]) {
+        fetched.push(href);
+        return new Response(pages[href], { headers: { 'content-type': 'text/html' } });
+      }
+      return original(input as RequestInfo, init);
+    });
+
+    const result = await runWatch(cms(), {}, watch({
+      url: 'https://source.test/zh',
+      sources: [{ language: 'en', url: 'https://source.test/en' }],
+    }), { ...META, defaultLanguage: 'zh-hant' }, {});
+
+    expect(fetched).toEqual(['https://source.test/zh', 'https://source.test/en']);
+    expect(result.languages.map((entry) => entry.language)).toEqual(['zh-hant', 'en']);
+    expect(called('POST', '/pages')?.body).toMatchObject({
+      lect: {
+        title: { 'zh-hant': '季度業績', en: 'Quarterly results' },
+        body: { 'zh-hant': '收入增長', en: 'Revenue up' },
+      },
+    });
+  });
+
+  it('writes the languages that worked when one of them fails', async () => {
+    // A translated page going missing is ordinary; discarding the languages
+    // that did resolve would be a worse outcome than a partial update.
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (href === 'https://source.test/gone') return new Response('nope', { status: 404 });
+      return original(input as RequestInfo, init);
+    });
+
+    const result = await runWatch(cms(), {}, watch({
+      sources: [{ language: 'zh-hant', url: 'https://source.test/gone' }],
+    }), META, {});
+
+    expect(result.status).toBe('changed');
+    expect(result.languages[1].error).toContain('404');
+    const lect = (called('POST', '/pages')?.body as { lect: { title: Record<string, string> } }).lect;
+    expect(lect.title).toEqual({ en: 'Quarterly results' });
+  });
+
+  it('fails the run only when every language fails', async () => {
+    pageStatus = 503;
+    const result = await runWatch(cms(), {}, watch({
+      sources: [{ language: 'zh-hant', url: 'https://source.test/zh' }],
+    }), META, {});
+
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('en:');
+    expect(result.error).toContain('zh-hant:');
+    expect(called('POST', '/pages')).toBeUndefined();
+  });
+
+  it('labels changed fields by language when there is more than one', async () => {
+    const result = await runWatch(cms(), {}, watch({
+      sources: [{ language: 'zh-hant', url: PAGE_URL }],
+      lastValues: {
+        en: { title: 'Quarterly results', body: 'Revenue up 12%.' },
+        'zh-hant': { title: 'old', body: 'Revenue up 12%.' },
+      },
+    }), META, { dryRun: true });
+
+    expect(result.changedFields).toEqual(['title (zh-hant)']);
+  });
+
+  it('updates one page per bound index from a single fetch', async () => {
+    pageHtml = `<html><body>
+      <div class="row"><h3 class="headline">First</h3><p class="summary">One</p></div>
+      <div class="row"><h3 class="headline">Second</h3><p class="summary">Two</p></div>
+      <div class="row"><h3 class="headline">Third</h3><p class="summary">Three</p></div>
+    </body></html>`;
+    existingPages.add(11);
+    existingPages.add(22);
+
+    const result = await runWatch(cms(), {}, watch({
+      targets: [{ index: 0, pageId: 11 }, { index: 2, pageId: 22 }],
+    }), META, {});
+
+    expect(result.status).toBe('changed');
+    expect(result.writtenPageIds).toEqual([11, 22]);
+    // Index 0 and index 2 — the middle row is simply not bound to a page.
+    expect(called('PUT', '/pages/11')?.body).toMatchObject({
+      lect: { title: { en: 'First' }, body: { en: 'One' } },
+    });
+    expect(called('PUT', '/pages/22')?.body).toMatchObject({
+      lect: { title: { en: 'Third' }, body: { en: 'Three' } },
+    });
+    // One fetch of the source, however many pages it feeds.
+    expect(calls.filter((call) => call.path === '/pages').length).toBe(0);
+  });
+
+  it('publishes every page it wrote when auto-publish is on', async () => {
+    pageHtml = '<html><body><h3 class="headline">A</h3><h3 class="headline">B</h3></body></html>';
+    existingPages.add(11);
+    existingPages.add(22);
+    publishOutcome = { published: [11, 22], errors: [] };
+
+    const result = await runWatch(cms(), {}, watch({
+      autoPublish: true,
+      targets: [{ index: 0, pageId: 11 }, { index: 1, pageId: 22 }],
+      mappings: [
+        { selector: '.headline', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
+      ],
+    }), META, {});
+
+    expect(result.published).toBe(true);
+    expect(called('POST', '/pages/publish')?.body).toEqual({ ids: [11, 22] });
+  });
+
+  it('gives every bound page the same value for an all-matches field', async () => {
+    // A shared field — a shop name, a notice — is deliberately not indexed.
+    pageHtml = '<html><body><h3 class="headline">A</h3><h3 class="headline">B</h3><div class="summary">Shared</div></body></html>';
+    existingPages.add(11);
+    existingPages.add(22);
+
+    await runWatch(cms(), {}, watch({
+      targets: [{ index: 0, pageId: 11 }, { index: 1, pageId: 22 }],
+      mappings: [
+        { selector: '.headline', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
+        { selector: '.summary', source: 'dom', from: '', extract: 'text', attribute: '', field: 'body', index: 0, multiple: true, separator: ' ', transform: 'none' },
+      ],
+    }), META, {});
+
+    expect(called('PUT', '/pages/11')?.body).toMatchObject({ lect: { title: { en: 'A' }, body: { en: 'Shared' } } });
+    expect(called('PUT', '/pages/22')?.body).toMatchObject({ lect: { title: { en: 'B' }, body: { en: 'Shared' } } });
+  });
+
+  it('leaves a bound page empty when its index is past the matches', async () => {
+    pageHtml = '<html><body><h3 class="headline">Only</h3><div class="summary">One</div></body></html>';
+    existingPages.add(11);
+    existingPages.add(22);
+
+    const result = await runWatch(cms(), {}, watch({
+      targets: [{ index: 0, pageId: 11 }, { index: 5, pageId: 22 }],
+    }), META, {});
+
+    // The run still succeeds for the page that matched...
+    expect(result.status).toBe('changed');
+    expect(called('PUT', '/pages/11')?.body).toMatchObject({ lect: { title: { en: 'Only' } } });
+    // ...and the out-of-range one gets blanks rather than the first match.
+    expect(called('PUT', '/pages/22')?.body).toMatchObject({ lect: { title: { en: '' } } });
+  });
+
+  it('does not stamp target_page_id when pages are mapped by index', async () => {
+    // Otherwise the next save would quietly turn it back into a single-page watch.
+    existingPages.add(11);
+    await runWatch(cms(), {}, watch({ targets: [{ index: 0, pageId: 11 }] }), META, {});
+    const bookkeeping = called('PUT', '/pages/1')?.body as { lect: Record<string, unknown> };
+    expect(bookkeeping.lect).not.toHaveProperty('target_page_id');
+  });
+
+  it('reads fields out of JSON the source served, keeping items aligned', async () => {
+    // The reason JSON beats scraping: every item's fields sit in one object, so
+    // index 2 means the same service in all four columns. A DOM scrape of the
+    // same page loses that the moment one item omits a field.
+    const payload = {
+      data: {
+        categories: [
+          { name: 'Colour', items: [
+            { name: 'Bridal', caption: '5 hrs', price: { formatted: 'HK$4,480' } },
+            { name: 'Ladies', caption: '2 hrs', price: { formatted: 'HK$2,330' } },
+          ] },
+          { name: 'Workshops', items: [
+            { name: 'Perfume', caption: '90 min', price: { formatted: 'HK$588' } },
+          ] },
+        ],
+      },
+    };
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (href === PAGE_URL) {
+        return new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } });
+      }
+      return original(input as RequestInfo, init);
+    });
+
+    const json = (selector: string, field: string) => ({
+      selector, source: 'json' as const, from: '', extract: 'text' as const,
+      attribute: '', field, index: 0, multiple: true, separator: '|', transform: 'none' as const,
+    });
+    const result = await runWatch(cms(), {}, watch({
+      mappings: [json('$..items[*].name', 'title'), json('$..items[*].price.formatted', 'body')],
+    }), META, { dryRun: true });
+
+    expect(result.values.title).toBe('Bridal|Ladies|Perfume');
+    expect(result.values.body).toBe('HK$4,480|HK$2,330|HK$588');
+    expect(result.matches).toEqual({ title: 3, body: 3 });
+  });
+
+  it('indexes JSON the same way it indexes the DOM', async () => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (href === PAGE_URL) {
+        return new Response(JSON.stringify({ items: [{ n: 'a' }, { n: 'b' }, { n: 'c' }] }), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return original(input as RequestInfo, init);
+    });
+
+    const result = await runWatch(cms(), {}, watch({
+      targets: [{ index: 1, pageId: 11 }],
+      mappings: [{
+        selector: '$.items[*].n', source: 'json', from: '', extract: 'text',
+        attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none',
+      }],
+    }), META, { dryRun: true });
+
+    expect(result.languages[0].targets[0].values.title).toBe('b');
+  });
+
+  it('reports nothing for an unparseable JSON path instead of failing the run', async () => {
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (href === PAGE_URL) {
+        return new Response('{"a":1}', { headers: { 'content-type': 'application/json' } });
+      }
+      return original(input as RequestInfo, init);
+    });
+
+    const result = await runWatch(cms(), {}, watch({
+      mappings: [
+        { selector: '$.items[', source: 'json', from: '', extract: 'text', attribute: '', field: 'title', index: 0, multiple: false, separator: '\n', transform: 'none' },
+        { selector: '$.a', source: 'json', from: '', extract: 'text', attribute: '', field: 'body', index: 0, multiple: false, separator: '\n', transform: 'none' },
+      ],
+    }), META, { dryRun: true });
+
+    expect(result.matches.title).toBe(0);
+    expect(result.values.body).toBe('1');
+  });
+
   it('reports which fields changed', async () => {
     const result = await runWatch(cms(), {}, watch({
       targetPageId: 55,
-      lastValues: { title: 'Quarterly results', body: 'Something older' },
+      lastValues: { en: { title: 'Quarterly results', body: 'Something older' } },
     }), META, {});
     expect(result.changedFields).toEqual(['body']);
   });
@@ -306,11 +552,15 @@ describe('runWatch', () => {
 
 describe('hashValues', () => {
   it('is stable across key order', async () => {
-    expect(await hashValues({ a: '1', b: '2' })).toBe(await hashValues({ b: '2', a: '1' }));
+    expect(await hashValues({ en: { a: '1', b: '2' } })).toBe(await hashValues({ en: { b: '2', a: '1' } }));
   });
 
   it('changes when a value changes', async () => {
-    expect(await hashValues({ a: '1' })).not.toBe(await hashValues({ a: '2' }));
+    expect(await hashValues({ en: { a: '1' } })).not.toBe(await hashValues({ en: { a: '2' } }));
+  });
+
+  it('distinguishes the same value in different languages', async () => {
+    expect(await hashValues({ en: { a: '1' } })).not.toBe(await hashValues({ ja: { a: '1' } }));
   });
 });
 

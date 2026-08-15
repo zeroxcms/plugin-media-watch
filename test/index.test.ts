@@ -204,6 +204,38 @@ describe('admin routing', () => {
     expect(body.newWatchHref).toBe('/admin/plugins/media-watch/watches/new');
   });
 
+  it('hands timestamps to the view unformatted, for l10n_date to localize', async () => {
+    // Sliced-down local-looking text was the bug: the plugin stores UTC, so
+    // "2026-08-16 02:35" read as 10:35 to anyone in +0800 with nothing marking
+    // it as UTC. The raw instant plus the host's l10n_date filter renders it in
+    // the CMS's configured timezone instead.
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === '/__cms/content-meta') {
+        return Response.json({ page_types: ['article'], languages: ['en'], default_language: 'en', path_specs: {} });
+      }
+      if (url.pathname === '/__cms/pages') {
+        return Response.json({
+          pages: [{
+            id: 5, uuid: 'u', page_type: 'media_watch', name: 'W', slug: 'w', weight: 0,
+            start: null, end: null, timezone: null, page_id: null, created_at: '', updated_at: '',
+            lect: { url: 'https://x.test', last_checked_at: '2026-08-16T02:35:12.345Z' },
+          }],
+          total: 1,
+        });
+      }
+      return Response.json({});
+    });
+
+    const response = await plugin.fetch(get('/__plugin/admin/watches', {
+      'x-plugin-secret': SECRET,
+      'x-cms-user': JSON.stringify({ id: '1', role: 'admin' }),
+    }), env());
+
+    const body = await response.json() as { watches: Array<{ lastChecked: string }> };
+    expect(body.watches[0].lastChecked).toBe('2026-08-16T02:35:12.345Z');
+  });
+
   it('does not offer its own page type as a target', async () => {
     cmsStub();
     const response = await plugin.fetch(get('/__plugin/admin/watches/new', {

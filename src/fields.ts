@@ -10,6 +10,7 @@
 
 import type { FieldSpec } from './cms';
 import { PAGE_COLUMN_FIELDS } from './cms';
+import type { LanguageValues } from './watch';
 
 /** A partial page update: columns plus the lect fragment to merge. */
 export interface PagePatch {
@@ -33,53 +34,73 @@ export function fieldLabel(path: string): string {
 /**
  * Builds the page update for one run's extracted values.
  *
+ * `values` is keyed by language, because a watch may read one source page per
+ * language. Only *localized* fields can hold more than one: a scalar, a pointer
+ * and the page's own name and slug have exactly one value each, so they are
+ * taken from the default language and the other languages' readings of them are
+ * ignored rather than fighting over the same key.
+ *
  * A value whose field the host does not report is skipped rather than guessed
  * at: the page type may have changed under the watch, and writing an unknown
  * key would put data somewhere the editor can never see or clear.
  */
 export function buildPagePatch(
-  values: Record<string, string>,
+  values: LanguageValues,
   specs: FieldSpec[],
   defaultLanguage: string,
 ): { patch: PagePatch; unknownFields: string[] } {
   const byPath = new Map(selectableFields(specs).map((spec) => [spec.path, spec]));
   const patch: PagePatch = { lect: {} };
-  const unknownFields: string[] = [];
+  const unknown = new Set<string>();
 
-  for (const [path, value] of Object.entries(values)) {
-    const spec = byPath.get(path);
-    if (!spec) {
-      unknownFields.push(path);
-      continue;
-    }
-    if (path === '$name') {
-      patch.name = value;
-      continue;
-    }
-    if (path === '$slug') {
-      patch.slug = value;
-      continue;
-    }
-    switch (spec.kind) {
-      case 'localized':
-        setPath(patch.lect, path, { [defaultLanguage]: value });
-        break;
-      case 'pointer':
-        // The host already reports pointers as `_pointers.<name>`, so the path
-        // is written as-is.
-        setPath(patch.lect, path, value);
-        break;
-      default:
-        setPath(patch.lect, path, value);
-        break;
+  // Default language first, so a single-valued field always comes from it even
+  // when another language also produced one.
+  const languages = Object.keys(values).sort((left, right) => {
+    if (left === defaultLanguage) return -1;
+    if (right === defaultLanguage) return 1;
+    return left.localeCompare(right);
+  });
+
+  const written = new Set<string>();
+  for (const language of languages) {
+    for (const [path, value] of Object.entries(values[language] ?? {})) {
+      const spec = byPath.get(path);
+      if (!spec) {
+        unknown.add(path);
+        continue;
+      }
+
+      if (spec.kind === 'localized') {
+        // Merged rather than replaced: each language contributes its own slot.
+        const existing = (readPath(patch.lect, path) ?? {}) as Record<string, string>;
+        setPath(patch.lect, path, { ...existing, [language]: value });
+        continue;
+      }
+
+      // Single-valued: first language wins, and the sort above makes that the
+      // default one.
+      if (written.has(path)) continue;
+      written.add(path);
+      if (path === '$name') patch.name = value;
+      else if (path === '$slug') patch.slug = value;
+      else setPath(patch.lect, path, value);
     }
   }
 
-  return { patch, unknownFields };
+  return { patch, unknownFields: [...unknown] };
 }
 
 /** Keys that would corrupt an ordinary object if a blueprint path carried them. */
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function readPath(target: Record<string, unknown>, path: string): unknown {
+  let cursor: unknown = target;
+  for (const segment of path.split('.').filter(Boolean)) {
+    if (!cursor || typeof cursor !== 'object') return undefined;
+    cursor = (cursor as Record<string, unknown>)[segment];
+  }
+  return cursor;
+}
 
 function setPath(target: Record<string, unknown>, path: string, value: unknown): void {
   const segments = path.split('.').filter(Boolean);

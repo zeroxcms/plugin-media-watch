@@ -1,7 +1,7 @@
 {
   "id": "media-watch",
   "name": "Media Watch",
-  "version": "0.3.0",
+  "version": "0.5.0",
   "trustLevel": "trusted-ui",
   "i18n": false,
   "autoTenant": true,
@@ -68,6 +68,12 @@
         "name:text/title",
         "notes:textarea",
         {
+          "target": [
+            "@index",
+            "@page_id"
+          ]
+        },
+        {
           "source": [
             "@language",
             "@url"
@@ -84,6 +90,8 @@
         {
           "mapping": [
             "@selector",
+            "@source",
+            "@from",
             "@extract",
             "@attribute",
             "@field",

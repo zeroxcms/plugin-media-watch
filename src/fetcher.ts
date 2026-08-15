@@ -23,6 +23,25 @@ const MAX_SESSION_MS = 55_000;
 /** How long to let a page's own scripts settle before capturing it. */
 const SETTLE_MS = 15_000;
 
+/**
+ * Scroll passes when the step does not say. A pass is about one screen, not a
+ * jump to the bottom, so a long page needs a good few — it stops early anyway.
+ */
+const DEFAULT_MAX_SCROLLS = 40;
+
+/** Hard ceiling, for a page that keeps generating content forever. */
+const MAX_SCROLLS = 200;
+
+/** Pause between mid-page scroll steps, where nothing is being fetched yet. */
+const STEP_SCROLL_PAUSE_MS = 350;
+
+/** Cap on captured snapshots, so a long scroll cannot exhaust memory. */
+const MAX_SNAPSHOTS = 12;
+
+/** Cap on captured JSON responses, and on the size of each. */
+const MAX_JSON_RESPONSES = 24;
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
+
 export interface StepLog {
   action: string;
   detail: string;
@@ -30,8 +49,37 @@ export interface StepLog {
   error?: string;
 }
 
+/** A JSON response the page fetched while it rendered. */
+export interface JsonResponse {
+  url: string;
+  /** Parsed body. */
+  body: unknown;
+}
+
 export interface FetchOutcome {
+  /** The final DOM. */
   html: string;
+  /**
+   * The DOM as it looked at each point during the fetch, oldest first, ending
+   * with `html`.
+   *
+   * A virtualized list keeps only the rows near the viewport mounted and drops
+   * the rest, so the document at the bottom of a long list no longer contains
+   * the items at the top. Capturing along the way is the only way to see all of
+   * them; extraction merges the snapshots.
+   */
+  snapshots: string[];
+  /**
+   * JSON the page fetched for itself, newest last.
+   *
+   * Modern pages render from an API rather than from their HTML, and that JSON
+   * is both complete — no virtualization, every row present — and correctly
+   * shaped, with each item's fields together in one object. Reading it beats
+   * scraping the DOM it produced, and capturing what the page requests anyway
+   * avoids having to reconstruct the request (Fresha's, for one, is a POST with
+   * a persisted-query hash that changes on every deploy).
+   */
+  json: JsonResponse[];
   finalUrl: string;
   status: number;
   steps: StepLog[];
@@ -43,6 +91,12 @@ export interface FetchOptions {
   steps: WatchStep[];
   userAgent?: string;
   browser?: BrowserWorker;
+  /**
+   * Wall-clock ceiling for this fetch. A run with several language sources
+   * divides one budget between them, so a translated watch stays inside the
+   * Worker's own limits instead of multiplying by the number of languages.
+   */
+  budgetMs?: number;
 }
 
 export class FetchFailedError extends Error {}
@@ -91,8 +145,14 @@ async function fetchOverHttp(url: URL, options: FetchOptions): Promise<FetchOutc
   }
 
   const html = await readCapped(response);
+  // A link that answers with JSON is itself a data source; no browser needed.
+  const asJson = /\bjson\b/i.test(response.headers.get('content-type') ?? '')
+    ? parseJson(response.url || url.toString(), html)
+    : [];
   return {
     html,
+    snapshots: [html],
+    json: asJson,
     finalUrl: response.url || url.toString(),
     status: response.status,
     steps: [{ action: 'fetch', detail: url.toString(), ok: true }],
@@ -120,8 +180,11 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
     );
   }
 
-  const deadline = Date.now() + MAX_SESSION_MS;
+  const deadline = Date.now() + Math.min(options.budgetMs ?? MAX_SESSION_MS, MAX_SESSION_MS);
   const logs: StepLog[] = [];
+  const snapshots: string[] = [];
+  const json: JsonResponse[] = [];
+  const pending: Array<Promise<void>> = [];
   const browser = await puppeteer.launch(options.browser).catch((error: unknown) => {
     throw new FetchFailedError(`Could not start a browser session: ${describe(error)}`);
   });
@@ -131,6 +194,19 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
     if (options.userAgent) await page.setUserAgent(options.userAgent);
     await page.setViewport({ width: 1280, height: 900 });
 
+    // Bodies have to be read while the response is still live, so each one is
+    // collected as a promise and awaited before the session closes.
+    page.on('response', (response) => {
+      if (json.length + pending.length >= MAX_JSON_RESPONSES) return;
+      const type = response.headers()['content-type'] ?? '';
+      if (!/\bjson\b/i.test(type)) return;
+      pending.push((async () => {
+        const text = await response.text().catch(() => '');
+        if (!text || text.length > MAX_JSON_BYTES) return;
+        json.push(...parseJson(response.url(), text));
+      })());
+    });
+
     await openPage(page, url.toString(), deadline);
     logs.push({ action: 'goto', detail: url.toString(), ok: true });
 
@@ -138,7 +214,7 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
       // A step that fails stops the run: later steps almost always depend on
       // it, and silently capturing the wrong page would overwrite the draft
       // with content nobody asked for.
-      const log = await runStep(page, step, deadline);
+      const log = await runStep(page, step, deadline, snapshots);
       logs.push(log);
       if (!log.ok) {
         throw new FetchFailedError(`Step "${step.action}" failed: ${log.error ?? 'unknown error'}`);
@@ -149,7 +225,15 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
     if (html.length > MAX_HTML_BYTES) {
       throw new FetchFailedError(`The rendered page is larger than ${Math.round(MAX_HTML_BYTES / 1024 / 1024)}MB.`);
     }
-    return { html, finalUrl: page.url(), status: 200, steps: logs };
+    await Promise.all(pending).catch(() => undefined);
+    return {
+      html,
+      snapshots: [...snapshots, html],
+      json,
+      finalUrl: page.url(),
+      status: 200,
+      steps: logs,
+    };
   } finally {
     // Browser sessions are a metered, limited resource: never leak one, even
     // when a step threw.
@@ -159,10 +243,11 @@ async function fetchWithBrowser(url: URL, options: FetchOptions): Promise<FetchO
 
 type BrowserPage = Awaited<ReturnType<Awaited<ReturnType<typeof puppeteer.launch>>['newPage']>>;
 
-/** The slice of a page `openPage` drives, so it can be exercised without a browser. */
+/** The slice of a page this module drives, so it can be exercised without a browser. */
 export interface PageLike {
   goto(url: string, options?: { waitUntil?: 'domcontentloaded'; timeout?: number }): Promise<unknown>;
   waitForNetworkIdle(options?: { idleTime?: number; timeout?: number }): Promise<void>;
+  evaluate(script: string): Promise<unknown>;
 }
 
 /**
@@ -186,7 +271,89 @@ export async function openPage(page: PageLike, url: string, deadline: number): P
     .catch(() => undefined);
 }
 
-async function runStep(page: BrowserPage, step: WatchStep, deadline: number): Promise<StepLog> {
+/** Max scrolls for one `scroll` step: blank means "keep going until it stops". */
+export function scrollCount(value: string): number {
+  const times = Math.floor(Number(value));
+  if (!Number.isFinite(times) || times <= 0) return DEFAULT_MAX_SCROLLS;
+  return Math.min(MAX_SCROLLS, times);
+}
+
+/**
+ * Scrolls to the bottom repeatedly, stopping as soon as the page stops growing.
+ *
+ * Infinite-scroll lists load the next batch when the bottom comes into view, so
+ * the number of scrolls needed is a property of the data, not something an
+ * editor can know in advance. A fixed count is wrong in both directions — too
+ * few silently truncates the list, too many spends the whole session waiting on
+ * a page that finished ages ago. Measuring the document height after each
+ * scroll answers it directly: unchanged height means nothing more loaded.
+ *
+ * `maxScrolls` and the session deadline remain as backstops, because a page
+ * that generates content forever would otherwise never let the run finish.
+ */
+export async function scrollToBottom(
+  page: PageLike,
+  options: {
+    maxScrolls: number;
+    pauseMs: number;
+    deadline: number;
+    /** Called after each pass, while the rows just scrolled past still exist. */
+    onPass?: () => Promise<void>;
+  },
+): Promise<number> {
+  const metrics = async (): Promise<{ y: number; view: number; height: number }> => {
+    const value = await page.evaluate(
+      '({ y: window.scrollY, view: window.innerHeight, height: document.body.scrollHeight })',
+    );
+    const raw = (value ?? {}) as { y?: unknown; view?: unknown; height?: unknown };
+    return {
+      y: Number(raw.y) || 0,
+      view: Number(raw.view) || 0,
+      height: Number(raw.height) || 0,
+    };
+  };
+
+  let previousHeight = (await metrics()).height;
+  let scrolls = 0;
+
+  for (let i = 0; i < options.maxScrolls; i++) {
+    // Stepped down roughly a screen at a time rather than jumped straight to
+    // the bottom. A list that renders a section only once it scrolls into view
+    // is skipped entirely by a jump — the viewport never passes through it —
+    // and whole blocks of content go missing from the capture.
+    await page.evaluate('window.scrollBy(0, Math.round(window.innerHeight * 0.8))');
+    scrolls++;
+
+    const after = await metrics();
+    const atBottom = after.y + after.view >= after.height - 2;
+
+    // The long pause is only worth paying at the bottom, where the next batch
+    // is actually being fetched; mid-page steps just need a moment to paint.
+    await sleep(Math.min(atBottom ? options.pauseMs : STEP_SCROLL_PAUSE_MS, Math.max(0, options.deadline - Date.now())));
+    if (atBottom) {
+      await page
+        .waitForNetworkIdle({ idleTime: 500, timeout: remaining(options.deadline, SETTLE_MS) })
+        .catch(() => undefined);
+    }
+
+    await options.onPass?.();
+
+    const height = (await metrics()).height;
+    // Only a page that is both fully scrolled and no longer growing is done.
+    if (atBottom && height <= previousHeight) break;
+    previousHeight = Math.max(previousHeight, height);
+    if (Date.now() >= options.deadline) break;
+  }
+
+  return scrolls;
+}
+
+async function runStep(
+  page: BrowserPage,
+  step: WatchStep,
+  deadline: number,
+  snapshots: string[] = [],
+): Promise<StepLog> {
   const timeout = remaining(deadline, step.timeout);
   const detail = step.selector || step.value || String(step.timeout);
   try {
@@ -212,16 +379,20 @@ async function runStep(page: BrowserPage, step: WatchStep, deadline: number): Pr
         await page.waitForSelector(step.selector, { timeout });
         await page.select(step.selector, step.value);
         break;
-      case 'scroll': {
-        // `value` is how many screens down to go — the usual shape of an
-        // infinite-scroll list that loads a page at a time.
-        const times = Math.min(20, Math.max(1, Math.floor(Number(step.value)) || 1));
-        for (let i = 0; i < times; i++) {
-          await page.evaluate('window.scrollTo(0, document.body.scrollHeight)');
-          await sleep(Math.min(step.timeout, remaining(deadline, step.timeout)));
-        }
+      case 'scroll':
+        await scrollToBottom(page, {
+          maxScrolls: scrollCount(step.value),
+          pauseMs: step.timeout,
+          deadline,
+          // Rows a virtualized list has already dropped are only recoverable
+          // from a snapshot taken while they were still on screen.
+          onPass: async () => {
+            if (snapshots.length >= MAX_SNAPSHOTS) return;
+            const html = await page.content().catch(() => '');
+            if (html && html.length <= MAX_HTML_BYTES) snapshots.push(html);
+          },
+        });
         break;
-      }
       case 'press':
         await page.keyboard.press(step.value as never);
         break;
@@ -244,6 +415,35 @@ function sleep(ms: number): Promise<void> {
 
 function defaultUserAgent(): string {
   return 'Mozilla/5.0 (compatible; 0xCMS-MediaWatch/0.1; +https://github.com/lionrockjs)';
+}
+
+/**
+ * Parses a captured body, tolerating the streaming formats real pages use.
+ *
+ * A GraphQL endpoint may answer with several JSON documents separated by
+ * newlines (`application/json-seq`, incremental delivery). Each line is tried
+ * on its own so one unparseable chunk does not lose the rest.
+ */
+function parseJson(url: string, text: string): JsonResponse[] {
+  const whole = tryParse(text);
+  if (whole !== undefined) return [{ url, body: whole }];
+
+  const parts: JsonResponse[] = [];
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) continue;
+    const value = tryParse(trimmed);
+    if (value !== undefined) parts.push({ url, body: value });
+  }
+  return parts;
+}
+
+function tryParse(text: string): unknown | undefined {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 function describe(error: unknown): string {

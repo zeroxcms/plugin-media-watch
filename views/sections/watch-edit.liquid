@@ -1,12 +1,21 @@
-<div class="flex items-center justify-between gap-4 mb-4">
-  <div>
+<div class="flex items-start justify-between gap-4 mb-4">
+  <div class="min-w-0 flex-1">
     <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ watchesHref }}">Media watch</a>
-    <h1 class="text-2xl font-bold text-gray-900">{{ name }}
+    {% if canEdit %}
+    <label for="watch-title" class="sr-only">Watch name</label>
+    <input form="watch-editor-form" type="text" id="watch-title" name="name" required value="{{ name }}"
+           placeholder="Untitled watch"
+           class="truncate w-full border-b border-transparent bg-transparent p-0 text-[2rem] font-bold text-gray-900 focus:border-indigo-500 focus:outline-none">
+    {% else %}
+    <h1 class="truncate text-[2rem] font-bold text-gray-900">{{ name }}</h1>
+    {% endif %}
+    <div class="mt-1 flex flex-wrap items-center gap-2">
       {% if paused %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">Paused</span>
       {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">Active</span>{% endif %}
-    </h1>
+      {% if canEdit %}<span class="text-xs text-gray-400">The name saves with the form below.</span>{% endif %}
+    </div>
   </div>
-  <div class="flex items-center gap-2">
+  <div class="flex shrink-0 items-center gap-2">
     {% if statusAction != blank %}
     <form method="post" action="{{ statusAction }}">
       <input type="hidden" name="status" value="{{ nextStatus }}">
@@ -33,58 +42,110 @@
     <p class="text-sm text-gray-700">{{ run.message }}</p>
     {% if run.error != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ run.error }}</p>{% endif %}
     {% if run.changedFields != blank %}<p class="mt-2 text-xs text-gray-500">Changed: {{ run.changedFields }}</p>{% endif %}
-    {% if run.finalUrl != blank %}<p class="mt-1 text-xs text-gray-400 break-all">Fetched {{ run.finalUrl }}</p>{% endif %}
   </div>
 
-  {% if run.values != empty %}
-  <div class="overflow-x-auto w-full border-t border-gray-100">
-    <table class="w-full min-w-[560px] text-left">
-      <thead class="bg-gray-50 border-b border-gray-200"><tr>
-        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
-        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
-        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
-      </tr></thead>
-      <tbody class="divide-y divide-gray-100">
-        {% for value in run.values %}
-        <tr>
-          <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
-          <td class="px-6 py-3 text-sm {% if value.matches == 0 %}text-red-600{% else %}text-gray-500{% endif %}">{{ value.matches }}</td>
-          <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{% if value.empty %}<span class="text-gray-400">(nothing matched)</span>{% else %}{{ value.value }}{% endif %}</td>
-        </tr>
+  {% for language in run.languages %}
+  <div class="border-t border-gray-100">
+    <div class="flex items-center justify-between gap-4 px-6 py-3">
+      <div>
+        {% if run.multilingual %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ language.language }}</span>{% endif %}
+        <span class="text-xs text-gray-400 break-all">{{ language.finalUrl }}</span>
+      </div>
+    </div>
+    {% if language.error != blank %}
+    <p class="mx-6 mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ language.error }}</p>
+    {% endif %}
+    {% for target in language.targets %}
+    {% if language.multiTarget %}
+    <div class="px-6 py-2 bg-gray-50 border-y border-gray-200">
+      <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Index {{ target.index }}</span>
+      {% if target.pageId %}<span class="text-xs text-gray-400">→ page #{{ target.pageId }}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% if target.values != empty %}
+    <div class="overflow-x-auto w-full">
+      <table class="w-full min-w-[560px] text-left">
+        {% unless language.multiTarget %}
+        <thead class="bg-gray-50 border-y border-gray-200"><tr>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+        </tr></thead>
+        {% endunless %}
+        <tbody class="divide-y divide-gray-100">
+          {% for value in target.values %}
+          <tr>
+            <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
+            <td class="px-6 py-3 text-sm {% if value.matches == 0 %}text-red-600{% else %}text-gray-500{% endif %}">{{ value.matches }}</td>
+            <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{% if value.empty %}<span class="text-gray-400">(nothing matched)</span>{% else %}{{ value.value }}{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+    {% endfor %}
+    {% if language.hasJsonSources %}
+    <div class="px-6 py-3 border-t border-gray-100">
+      <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">JSON the page fetched</h3>
+      <ul class="space-y-1">
+        {% for source in language.jsonSources %}<li class="text-xs text-gray-500 font-mono break-all">{{ source }}</li>{% endfor %}
+      </ul>
+      <p class="mt-2 text-xs text-gray-400">Use one of these with a JSON field row — put part of the URL in the filter box to pin a row to it.</p>
+    </div>
+    {% endif %}
+    {% if language.steps != empty %}
+    <div class="px-6 py-3">
+      <ol class="space-y-1">
+        {% for step in language.steps %}
+        <li class="text-xs {% if step.ok %}text-gray-500{% else %}text-red-600{% endif %}">
+          <span class="font-mono">{{ step.action }}</span> {{ step.detail }}{% if step.error != blank %} — {{ step.error }}{% endif %}
+        </li>
         {% endfor %}
-      </tbody>
-    </table>
+      </ol>
+    </div>
+    {% endif %}
   </div>
-  {% endif %}
-
-  {% if run.steps != empty %}
-  <div class="px-6 py-4 border-t border-gray-100">
-    <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Steps</h3>
-    <ol class="space-y-1">
-      {% for step in run.steps %}
-      <li class="text-xs {% if step.ok %}text-gray-500{% else %}text-red-600{% endif %}">
-        <span class="font-mono">{{ step.action }}</span> {{ step.detail }}{% if step.error != blank %} — {{ step.error }}{% endif %}
-      </li>
-      {% endfor %}
-    </ol>
-  </div>
-  {% endif %}
+  {% endfor %}
 </div>
 {% endif %}
 
-<form method="post" action="{{ action }}" data-watch-editor>
+<form method="post" action="{{ action }}" id="watch-editor-form" data-watch-editor>
 
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
     <h2 class="text-sm font-semibold text-gray-900">Source</h2>
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor</label>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor{% if hasLanguages %} <span class="font-normal text-gray-400">({{ defaultLanguage }})</span>{% endif %}</label>
       <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="url" type="url" value="{{ url }}" required>
     </div>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-      <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-name">Name</label>
-        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-name" name="name" type="text" value="{{ name }}">
+
+    {% if hasLanguages %}
+    <div>
+      <div class="flex items-center justify-between gap-4 mb-1">
+        <div>
+          <span class="block text-sm font-medium text-gray-700">Other languages</span>
+          <p class="text-xs text-gray-500">Each language is fetched from its own page with the same steps and selectors. Only fields that allow multiple languages are filled per language — everything else comes from {{ defaultLanguage }}.</p>
+        </div>
+        {% if canAddLanguage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="lang-add">Add language</button>{% endif %}
       </div>
+      {% for source in sources %}
+      <div class="flex items-center gap-2 mt-2">
+        <select class="block w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="source_language" aria-label="Language">
+          <option value="">Language…</option>
+          {% for language in source.languages %}<option value="{{ language.value }}" {% if language.selected %}selected{% endif %}>{{ language.value }}</option>{% endfor %}
+          {% if source.unknownLanguage %}<option value="{{ source.language }}" selected>{{ source.language }} (not configured)</option>{% endif %}
+        </select>
+        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="source_url" type="url" value="{{ source.url }}" placeholder="https://example.com/en/…" aria-label="Link for this language">
+        <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ source.removeOp }}" title="Remove language" aria-label="Remove language">
+          <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+        </button>
+      </div>
+      {% else %}
+      <p class="mt-1 text-sm text-gray-400">Only {{ defaultLanguage }} is fetched.</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">How to fetch</label>
         <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="fetch_mode" data-watch-mode>
@@ -111,7 +172,7 @@
     <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
       <div>
         <h2 class="text-sm font-semibold text-gray-900">Steps before capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them.</p>
+        <p class="mt-1 text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them. For a list that loads more as you scroll, add a <strong>Scroll to bottom</strong> step: it keeps scrolling until the page stops growing, so you do not have to guess how many times.</p>
       </div>
       <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="step-add">Add step</button>
     </div>
@@ -179,11 +240,60 @@
     </label>
   </div>
 
+  <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
+    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+      <div>
+        <h2 class="text-sm font-semibold text-gray-900">Pages by match index</h2>
+        <p class="mt-1 text-sm text-gray-500">
+          When the link lists several items, bind an existing page to each one. Index 0 is the first match, 1 the second, and so on — run a preview to see what is at each.
+          While any row is set, these pages are updated instead of the single draft above, and every “One match” field reads its value at that row’s index.
+        </p>
+      </div>
+      {% if canAddPage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="page-add">Add page</button>{% endif %}
+    </div>
+    {% unless hasCandidates %}
+    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-50 border-b border-yellow-200">No existing {{ targetPageType }} pages to choose from yet. Create them first, then bind them here.</p>
+    {% endunless %}
+    <div class="overflow-x-auto w-full">
+      <table class="w-full min-w-[560px] text-left">
+        <thead class="bg-gray-50 border-b border-gray-200"><tr>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Match index</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Page to update</th>
+          <th class="px-6 py-3"></th>
+        </tr></thead>
+        <tbody class="divide-y divide-gray-100">
+          {% for target in targets %}
+          <tr>
+            <td class="px-6 py-3">
+              <input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="target_index" type="number" step="1" value="{{ target.index }}" aria-label="Match index">
+            </td>
+            <td class="px-6 py-3">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="target_page" aria-label="Page to update">
+                <option value="">Choose a page…</option>
+                {% for page in target.pages %}<option value="{{ page.value }}" {% if page.selected %}selected{% endif %}>{{ page.label }}</option>{% endfor %}
+                {% if target.missingPage %}<option value="{{ target.pageId }}" selected>#{{ target.pageId }} (not in the list)</option>{% endif %}
+              </select>
+              {% if target.pageHref != blank %}<a class="mt-1 inline-block text-xs text-indigo-600 hover:text-indigo-800" href="{{ target.pageHref }}">Open page</a>{% endif %}
+            </td>
+            <td class="px-6 py-3 text-right">
+              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ target.removeOp }}" title="Remove row" aria-label="Remove row">
+                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+              </button>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="3" class="px-6 py-8 text-center text-sm text-gray-400">No rows — the watch keeps the single draft page above up to date.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-fields>
     <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
       <div>
         <h2 class="text-sm font-semibold text-gray-900">Fields to capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Each row takes what a CSS selector matches on the captured page and writes it into one field. The selector matches a list, like <code class="bg-gray-100 px-1 py-0.5 rounded text-xs font-mono">querySelectorAll</code> — the index picks which one (0 is the first, -1 the last). Run a preview to see how many each selector matched.</p>
+        <p class="mt-1 text-sm text-gray-500">Each row reads one value and writes it into one field. <strong>HTML</strong> rows take what a CSS selector matches on the captured page; <strong>JSON</strong> rows read a JSONPath out of the data the page fetched for itself — which is complete (no scrolling needed) and keeps each item's fields together, so indexes line up exactly. The selector matches a list, like <code class="bg-gray-100 px-1 py-0.5 rounded text-xs font-mono">querySelectorAll</code> — the index picks which one (0 is the first, -1 the last). Run a preview to see how many each selector matched.</p>
       </div>
       <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="map-add">Add field</button>
     </div>
@@ -203,7 +313,11 @@
           {% for mapping in mappings %}
           <tr data-watch-field>
             <td class="px-6 py-3">
-              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_selector" type="text" value="{{ mapping.selector }}" placeholder="article h1" aria-label="CSS selector">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_source" aria-label="Read from">
+                {% for source in mapping.sources %}<option value="{{ source.value }}" {% if source.selected %}selected{% endif %}>{{ source.label }}</option>{% endfor %}
+              </select>
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_selector" type="text" value="{{ mapping.selector }}" placeholder="{% if mapping.isJson %}$.data.services[*].name{% else %}article h1{% endif %}" aria-label="Selector or JSON path">
+              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_from" type="text" value="{{ mapping.from }}" placeholder="response URL contains… (JSON only)" aria-label="Response URL filter">
             </td>
             <td class="px-6 py-3">
               <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_extract" data-map-extract aria-label="What to take">
@@ -261,7 +375,7 @@
     {% if lastChecked == blank %}
     <p class="text-sm text-gray-400">Not checked yet.</p>
     {% else %}
-    <p class="text-sm text-gray-700">{{ lastStatus }} at {{ lastChecked }}{% if lastChanged != blank %} · last change {{ lastChanged }}{% endif %}</p>
+    <p class="text-sm text-gray-700">{{ lastStatus }} at {{ lastChecked | l10n_date }}{% if lastChanged != blank %} · last change {{ lastChanged | l10n_date }}{% endif %}</p>
     {% if lastError != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ lastError }}</p>{% endif %}
     {% endif %}
   </div>

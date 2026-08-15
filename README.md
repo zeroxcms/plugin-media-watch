@@ -17,21 +17,79 @@ fragments under the host admin chrome, and `scheduled()` runs the polling sweep.
 `/admin/plugins/media-watch/watches`
 
 1. **Source** — the link to monitor, how to fetch it, how often to check, an
-   optional user agent.
+   optional user agent, and optionally **a link per language**.
 2. **Steps before capture** — run in order once the link opens, then the page is
    captured. Browser mode only.
 3. **Target page** — the page type to fill in, an optional parent page, and the
    auto-publish switch. The draft page is created on the first change and
    updated from then on.
-4. **Fields to capture** — one row per field: a CSS selector, what to take from
+4. **Pages by match index** — optional. When the link lists several items, bind
+   an existing page to each one instead of keeping a single draft.
+5. **Fields to capture** — one row per field: a CSS selector, what to take from
    what it matched, and which field of the target page type it goes into. The
    field dropdown is built from the page type you chose, so it lists exactly the
    fields that page type has.
-5. **Save & preview** fetches and reports what each selector matched without
+6. **Save & preview** fetches and reports what each selector matched without
    writing anything. **Save & run now** does a real run.
 
 Because the field list depends on the target page type, **save after changing
 the page type** and the Field column repopulates.
+
+### Several pages from one link
+
+A source page that lists items — seven services, each with a heading and a price
+— can keep a CMS page per item up to date. In **Pages by match index**, add a
+row per item: the match index on the left, the existing page on the right.
+
+```
+index 0  →  Bridal makeup      (#1042)
+index 1  →  Personal perfume   (#1043)
+```
+
+While any row is set, those pages are updated instead of the single draft above,
+and every **One match** field reads its value at that row's index — so the
+mapping rows describe the shape of *one* item and the index says which item. A
+field set to **All matches** is not indexed, so every bound page gets the same
+value; that is how a shared field (a shop name, a notice) reaches them all.
+
+The link is fetched **once** no matter how many pages it feeds: extraction keeps
+every match, and each page reads its own position out of the result.
+
+An index past the end of the matches writes blanks to that page rather than
+falling back to the first match — quietly filling a page with another item's
+content is the worse failure. Run a preview to see how many matches there are
+and what sits at each index; the result panel groups values by index and names
+the page each one is headed for.
+
+### One source per language
+
+Page types have localized fields, and a site usually publishes each language at
+its own URL. So a watch's main link is the **default language's** page, and
+"Other languages" adds a `language + link` row for each of the others. Up to
+five pages in total.
+
+Every language is fetched with the *same* steps and the *same* selectors — the
+translated page is assumed to have the same shape, which is what a localized
+site normally gives you.
+
+What each field kind does with the results:
+
+| Field kind | Filled from |
+| --- | --- |
+| Localized (`title`, `body`, …) | every language, each into its own slot |
+| Scalar, pointer, `$name`, `$slug` | the default language only |
+
+A single-valued field cannot hold two languages, so the other languages' reading
+of it is discarded rather than left to whichever happened to be written last.
+
+Languages are fetched in sequence, sharing one time budget, so adding a
+translation makes a run slower rather than pushing it past the Worker's limits.
+**A language that fails does not sink the run**: the ones that resolved are
+still written and the failure is reported per language. Only when *every*
+language fails is nothing written.
+
+Change detection covers all languages — an edit to the English page alone is a
+change, and the run panel labels it `title (en)`.
 
 ### Fetch modes
 
@@ -63,12 +121,72 @@ either heuristic.
 | `click` | selector | waits for it, then clicks |
 | `type` | selector + value | types into a field |
 | `select` | selector + value | picks a `<select>` option |
-| `scroll` | value = screens (1–20) | for infinite-scroll lists; pauses between each |
+| `scroll` | value = max passes (blank = 40) | steps down a screen at a time until the page stops growing |
 | `press` | value = key name | e.g. `Enter` |
+
+**Infinite scroll.** A `scroll` step walks down the page about a screen at a
+time, pausing at the bottom for the next batch, and stops once it is both fully
+scrolled and no longer growing. How many passes a list needs is a property of
+the data, not something an editor can know in advance, so it is measured rather
+than configured; the value is only a ceiling (blank means 40, hard cap 200), with
+the session deadline as the other backstop.
+
+It steps rather than jumping because a jump never puts the viewport *through*
+the middle of the page, and a section that renders only when scrolled into view
+is then skipped entirely.
+
+**Virtualized lists.** Many long lists mount only the rows near the viewport and
+drop the rest, so by the time a scroll reaches the bottom the rows at the top no
+longer exist in the document — capturing once at the end would return only the
+tail. The DOM is therefore captured after every scroll pass (up to 12
+snapshots), and extraction merges them in first-seen order. Values are
+de-duplicated across snapshots, since the overlap between consecutive captures
+is exactly what stitches the list back together; two rows reading identically
+therefore collapse into one. A page with no scroll step yields a single
+snapshot and is not de-duplicated at all.
 
 A step that fails stops the run: later steps almost always depend on it, and
 capturing the wrong page would overwrite the draft with content nobody asked
 for. The whole session is capped at 55 seconds.
+
+### Reading the API instead of the page
+
+Most modern pages render from JSON they fetch, and that JSON is a far better
+source than the DOM it produces: it is **complete** (no virtualization — every
+item is there whether or not it has been scrolled into view) and **correctly
+shaped** (each item's fields sit together in one object, so the Nth title and
+the Nth price always belong to the same item).
+
+Set a field row's source to **JSON** and its selector becomes a JSONPath:
+
+```
+$..items[*].name              every item's name
+$..items[*].price.formatted   the matching price
+$.data.services[2].name       one specific item
+$..items[?(@.price > 100)].name   filtered
+```
+
+Supported: `$`, `.name`, `['name']`, `..name` (recursive descent), `[*]`, `[2]`,
+`[-1]`, `[0,2]`, `[1:4]`, and `[?(…)]` filters with `==` `!=` `<` `<=` `>` `>=`,
+`&&`, `||`, `!` and parentheses. Written from scratch rather than taken off the
+shelf, because Workers forbid `eval` and `new Function` and every JSONPath
+library compiles its filters into one of them.
+
+Where the JSON comes from:
+
+- **`browser` mode** records every JSON response the page fetches for itself
+  (up to 24, 2MB each). Nothing has to be reverse-engineered — the page makes
+  its own request, however exotic; Fresha's, for instance, is a POST to
+  `/graphql` carrying a persisted-query hash that changes on every deploy.
+  After a run the panel lists the URLs it captured, so you can see what is
+  available; the **from** box on a row pins it to one of them by URL substring.
+- **`http` mode** treats a link that answers with `content-type: json` as a data
+  source directly — no browser at all.
+
+A row whose path matches nothing in the first response is tried against the
+next, so the common case needs no `from` at all. Responses are *not* merged: a
+page often fetches the same shape twice (a prefetch, then the real thing), and
+concatenating them would silently double every list.
 
 ### Fields
 
@@ -104,8 +222,9 @@ Separators take `\n` for a newline. Each row can also apply a transform
 of surrounding text, so `US$ 1,234.50 / night` becomes `1234.50`.
 
 Targets are the chosen page type's fields, plus two page columns: `$name` (the
-page name) and `$slug` (its URL). Localized fields are written in the host's
-default language; pointers are written under `_pointers`.
+page name) and `$slug` (its URL). Localized fields are written into the slot of
+the language whose source page produced the value (see "One source per
+language"); pointers are written under `_pointers`.
 
 Selectors are evaluated with the runtime's own `HTMLRewriter`, in both modes, so
 a selector behaves identically whichever way the page was fetched. That covers
@@ -198,9 +317,17 @@ nor need.
 
 - **One target page per watch.** A watch keeps a single draft in step with a
   link; it does not create a page per item in a list.
+- **Every language shares one set of steps and selectors**, so a translated page
+  built from different markup needs its own watch.
+- **Five language sources per watch**, the default language included.
 - **No repeater fields.** Field targets are single-value blueprint leaves; paths
   inside repeating blocks (`gallery[*].caption`) are not offered, because writing
   into one means deciding how many items a selector produces and how they merge
   with what is already there.
 - **Selector coverage is HTMLRewriter's**, not a full browser's — see above.
+  A JSON row sidesteps this entirely.
+- **DOM rows on a list page can misalign.** Each selector matches across the
+  whole document independently, so an item missing one field shifts every later
+  item for that field alone. JSON rows do not have this problem, and are the
+  right choice for anything list-shaped.
 - Captures are capped at 5 MB per page and 200 000 characters per field.

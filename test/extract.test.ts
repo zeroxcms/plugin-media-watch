@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyTransform, decodeEntities, extractFromHtml, selectorIsValid } from '../src/extract';
+import { applyTransform, decodeEntities, extractFromHtml, mergeExtractResults, selectorIsValid } from '../src/extract';
 
 const PAGE = `<!doctype html>
 <html><body>
@@ -113,7 +113,7 @@ describe('extractFromHtml', () => {
 
   it('reports zero matches and an empty value for a selector that hits nothing', async () => {
     const result = await one('.missing');
-    expect(result).toEqual({ key: 'k', value: '', matches: 0 });
+    expect(result).toEqual({ key: 'k', value: '', values: [], matches: 0 });
   });
 
   it('isolates a bad selector instead of failing the whole extraction', async () => {
@@ -121,7 +121,7 @@ describe('extractFromHtml', () => {
       { key: 'bad', selector: '<<<not a selector', extract: 'text' },
       { key: 'good', selector: '.title', extract: 'text' },
     ]);
-    expect(results[0]).toEqual({ key: 'bad', value: '', matches: 0 });
+    expect(results[0]).toEqual({ key: 'bad', value: '', values: [], matches: 0 });
     expect(results[1].value).toBe('Hello New World');
   });
 
@@ -200,6 +200,25 @@ describe('extractFromHtml', () => {
     expect(results[0].matches).toBe(2);
   });
 
+  it('returns every match alongside the chosen one', async () => {
+    // What lets one fetch feed several target pages: each destination reads its
+    // own position out of this list instead of the document being re-parsed.
+    const result = await one('.tags li', { index: 1 });
+    expect(result.value).toBe('beta');
+    expect(result.values).toEqual(['alpha', 'beta', 'gamma']);
+  });
+
+  it('transforms each match rather than the joined string', async () => {
+    const [result] = await extractFromHtml(
+      '<p class="p">Room 12 GBP</p><p class="p">Room 7 GBP</p>',
+      [{ key: 'k', selector: '.p', extract: 'text', multiple: true, separator: ',', transform: 'number' }],
+    );
+    // Transforming after joining would find only the first number in the whole
+    // run-on string, so the second value would vanish.
+    expect(result.values).toEqual(['12', '7']);
+    expect(result.value).toBe('12,7');
+  });
+
   it('handles several selectors in one pass', async () => {
     const results = await extractFromHtml(PAGE, [
       { key: 'title', selector: '.title', extract: 'text' },
@@ -244,5 +263,59 @@ describe('selectorIsValid', () => {
     expect(selectorIsValid('')).toBe(false);
     expect(selectorIsValid('   ')).toBe(false);
     expect(selectorIsValid('<<<')).toBe(false);
+  });
+});
+
+describe('mergeExtractResults', () => {
+  const request = { key: 'k', selector: '.row', extract: 'text' as const };
+
+  async function snapshotsOf(...htmls: string[]) {
+    return Promise.all(htmls.map((html) => extractFromHtml(html, [request])));
+  }
+
+  it('reassembles a virtualized list from overlapping snapshots', async () => {
+    // A virtualized list mounts only the rows near the viewport, so no single
+    // snapshot holds them all: scrolling to the bottom destroys the top. This
+    // is what "the page shows 8 but only 7 were captured" actually looks like.
+    const per = await snapshotsOf(
+      '<p class="row">one</p><p class="row">two</p><p class="row">three</p>',
+      '<p class="row">three</p><p class="row">four</p><p class="row">five</p>',
+      '<p class="row">five</p><p class="row">six</p>',
+    );
+    const [merged] = mergeExtractResults(per, [{ ...request, multiple: true, separator: '|' }]);
+
+    expect(merged.values).toEqual(['one', 'two', 'three', 'four', 'five', 'six']);
+    expect(merged.matches).toBe(6);
+    expect(merged.value).toBe('one|two|three|four|five|six');
+  });
+
+  it('indexes into the merged list, not into one snapshot', async () => {
+    const per = await snapshotsOf(
+      '<p class="row">one</p><p class="row">two</p>',
+      '<p class="row">two</p><p class="row">three</p>',
+    );
+    const [merged] = mergeExtractResults(per, [{ ...request, index: 2 }]);
+    expect(merged.value).toBe('three');
+  });
+
+  it('leaves a single snapshot exactly as it was', async () => {
+    // An ordinary page must behave identically, duplicates included.
+    const per = await snapshotsOf('<p class="row">a</p><p class="row">a</p>');
+    const [merged] = mergeExtractResults(per, [{ ...request, multiple: true, separator: ',' }]);
+    expect(merged.values).toEqual(['a', 'a']);
+    expect(merged.value).toBe('a,a');
+  });
+
+  it('reports the largest count a snapshot saw', async () => {
+    const per = await snapshotsOf(
+      '<p class="row">a</p><p class="row">b</p><p class="row">c</p>',
+      '<p class="row">d</p>',
+    );
+    const [merged] = mergeExtractResults(per, [{ ...request, extract: 'count' }]);
+    expect(merged.value).toBe('3');
+  });
+
+  it('returns empty results when nothing was captured', () => {
+    expect(mergeExtractResults([], [request])).toEqual([{ key: 'k', value: '', values: [], matches: 0 }]);
   });
 });

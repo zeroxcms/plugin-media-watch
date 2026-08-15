@@ -55,6 +55,22 @@ export const TRANSFORMS: Transform[] = ['none', 'lower', 'upper', 'number', 'str
 export const MIN_INTERVAL_MINUTES = 5;
 export const DEFAULT_INTERVAL_MINUTES = 60;
 
+/** Language code → field path → extracted value. */
+export type LanguageValues = Record<string, Record<string, string>>;
+
+/**
+ * One existing page bound to one match index.
+ *
+ * A source page that lists several items — seven services, each with its own
+ * heading and price — can keep a CMS page per item up to date from a single
+ * fetch. The index is the position in the selector's match list, the same
+ * numbering a mapping row uses.
+ */
+export interface WatchTarget {
+  index: number;
+  pageId: number;
+}
+
 /** One language's source page. */
 export interface WatchSource {
   /** CMS language code, e.g. `en` or `zh-hant`. */
@@ -66,14 +82,33 @@ export interface WatchStep {
   action: StepAction;
   /** CSS selector for click / type / select / wait_for_selector. */
   selector: string;
-  /** URL for `goto`, text for `type`, option value for `select`, key for `press`. */
+  /**
+   * URL for `goto`, text for `type`, option value for `select`, key for
+   * `press`, and the maximum number of passes for `scroll` (which stops early
+   * once the page stops growing).
+   */
   value: string;
   /** Milliseconds — the wait for `wait`, the timeout for everything else. */
   timeout: number;
 }
 
+/** Where a mapping reads from. */
+export type MappingSource = 'dom' | 'json';
+
+export const MAPPING_SOURCES: MappingSource[] = ['dom', 'json'];
+
 export interface WatchMapping {
+  /**
+   * A CSS selector when `source` is `dom`, a JSONPath when it is `json`
+   * (`$.data.services[*].name`).
+   */
   selector: string;
+  source: MappingSource;
+  /**
+   * Substring of the response URL to read from, for `json` mappings. Blank
+   * takes the first captured response the path matches in.
+   */
+  from: string;
   extract: ExtractKind;
   /** Attribute name when `extract` is `attr` (href, src, content, …). */
   attribute: string;
@@ -112,6 +147,12 @@ export interface Watch {
   targetPageId: number;
   /** Optional parent for the created target page. */
   targetParentId: number;
+  /**
+   * Existing pages bound to match indexes. When any are set, the watch updates
+   * those pages instead of its single `targetPageId`, and each mapping reads
+   * its value at that row's index.
+   */
+  targets: WatchTarget[];
   autoPublish: boolean;
   notes: string;
   steps: WatchStep[];
@@ -121,8 +162,8 @@ export interface Watch {
   lastStatus: string;
   lastError: string;
   lastHash: string;
-  /** Field path → value, as of the last successful extraction. */
-  lastValues: Record<string, string>;
+  /** Language → field path → value, as of the last successful extraction. */
+  lastValues: LanguageValues;
   runCount: number;
   changeCount: number;
 }
@@ -147,6 +188,7 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
     targetPageId: positiveInt(attr(lect, 'target_page_id')),
     targetParentId: positiveInt(attr(lect, 'target_parent_id')),
     autoPublish: isTrue(attr(lect, 'auto_publish')),
+    targets: realItems(items(lect, 'target')).map(targetFromItem),
     notes: localized(lect, 'notes', defaultLanguage),
     steps: realItems(items(lect, 'step')).map(stepFromItem),
     mappings: realItems(items(lect, 'mapping')).map(mappingFromItem),
@@ -155,7 +197,7 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
     lastStatus: attr(lect, 'last_status'),
     lastError: attr(lect, 'last_error'),
     lastHash: attr(lect, 'last_hash'),
-    lastValues: parseValues(attr(lect, 'last_values')),
+    lastValues: parseValues(attr(lect, 'last_values'), defaultLanguage),
     runCount: positiveInt(attr(lect, 'run_count')),
     changeCount: positiveInt(attr(lect, 'change_count')),
   };
@@ -176,7 +218,20 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
  * pressing "Add field" would appear to do nothing at all.
  */
 function realItems(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
-  return rows.filter((row) => Object.values(row).some((value) => String(value ?? '').trim() !== ''));
+  return rows.filter((row) => Object.entries(row).some(([key, value]) => {
+    // Underscore keys are the host's own item metadata, not author content, and
+    // a seeded row carries `_weight: 0` — which stringifies to "0" and would
+    // make every empty row look filled in.
+    if (key.startsWith('_')) return false;
+    return String(value ?? '').trim() !== '';
+  }));
+}
+
+function targetFromItem(row: Record<string, unknown>): WatchTarget {
+  return {
+    index: indexFrom(row.index),
+    pageId: positiveInt(row.page_id),
+  };
 }
 
 function sourceFromItem(row: Record<string, unknown>): WatchSource {
@@ -199,8 +254,11 @@ function stepFromItem(row: Record<string, unknown>): WatchStep {
 function mappingFromItem(row: Record<string, unknown>): WatchMapping {
   const extract = String(row.extract ?? '').trim() as ExtractKind;
   const transform = String(row.transform ?? '').trim() as Transform;
+  const source = String(row.source ?? '').trim() as MappingSource;
   return {
     selector: String(row.selector ?? '').trim(),
+    source: MAPPING_SOURCES.includes(source) ? source : 'dom',
+    from: String(row.from ?? '').trim(),
     extract: EXTRACT_KINDS.includes(extract) ? extract : 'text',
     attribute: String(row.attribute ?? '').trim(),
     field: String(row.field ?? '').trim(),
@@ -235,6 +293,10 @@ export function definitionLect(watch: Omit<Watch, 'id' | 'slug'>, defaultLanguag
     notes: { [defaultLanguage]: watch.notes },
     // Every key of every row, blank included: the host merges arrays item by
     // item, so an omitted key would silently keep the previous row's value.
+    target: watch.targets.map((target) => ({
+      index: String(target.index),
+      page_id: target.pageId ? String(target.pageId) : '',
+    })),
     source: watch.sources.map((source) => ({
       language: source.language,
       url: source.url,
@@ -247,6 +309,8 @@ export function definitionLect(watch: Omit<Watch, 'id' | 'slug'>, defaultLanguag
     })),
     mapping: watch.mappings.map((mapping) => ({
       selector: mapping.selector,
+      source: mapping.source,
+      from: mapping.from,
       extract: mapping.extract,
       attribute: mapping.attribute,
       field: mapping.field,
@@ -265,7 +329,7 @@ export function runLect(patch: {
   status: string;
   error?: string;
   hash?: string;
-  values?: Record<string, string>;
+  values?: LanguageValues;
   targetPageId?: number;
   runCount: number;
   changeCount: number;
@@ -307,6 +371,16 @@ export function watchSources(watch: Pick<Watch, 'url' | 'sources'>, defaultLangu
   return sources.slice(0, MAX_SOURCE_LANGUAGES);
 }
 
+/** Target rows that name a real page. */
+export function activeTargets(watch: Pick<Watch, 'targets'>): WatchTarget[] {
+  const seen = new Set<number>();
+  return watch.targets.filter((target) => {
+    if (target.pageId <= 0 || seen.has(target.index)) return false;
+    seen.add(target.index);
+    return true;
+  });
+}
+
 /**
  * The mapping rows that can actually run: a selector to look for and a field to
  * put it in. A row missing either is an unfinished form row, not an instruction.
@@ -344,6 +418,8 @@ export function readiness(watch: Watch): string {
   );
   if (halfFilled.length) return 'Every field mapping needs both a selector and a target field.';
   if (activeMappings(watch).length === 0) return 'No fields mapped yet.';
+  const halfBound = watch.targets.filter((target) => target.pageId <= 0);
+  if (halfBound.length && activeTargets(watch).length === 0) return 'Every mapped page row needs a page.';
   return '';
 }
 
@@ -381,17 +457,39 @@ export function isTrue(value: string): boolean {
   return normalized === '1' || normalized === 'true' || normalized === 'yes' || normalized === 'on';
 }
 
-function parseValues(raw: string): Record<string, string> {
+/**
+ * Reads the stored snapshot of the last run's values.
+ *
+ * Accepts the flat `{ field: value }` shape written before watches could have a
+ * source per language, reading it as the default language's values — otherwise
+ * upgrading would look like "everything changed" on the next run of every
+ * existing watch.
+ */
+function parseValues(raw: string, defaultLanguage: string): LanguageValues {
   if (!raw) return {};
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      out[key] = String(value ?? '');
-    }
-    return out;
+    parsed = JSON.parse(raw);
   } catch {
     return {};
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+  const entries = Object.entries(parsed as Record<string, unknown>);
+  const nested = entries.every(([, value]) => value !== null && typeof value === 'object' && !Array.isArray(value));
+  if (!nested) {
+    const flat: Record<string, string> = {};
+    for (const [field, value] of entries) flat[field] = String(value ?? '');
+    return { [defaultLanguage]: flat };
+  }
+
+  const out: LanguageValues = {};
+  for (const [language, fields] of entries) {
+    const map: Record<string, string> = {};
+    for (const [field, value] of Object.entries(fields as Record<string, unknown>)) {
+      map[field] = String(value ?? '');
+    }
+    out[language] = map;
+  }
+  return out;
 }

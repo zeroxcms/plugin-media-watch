@@ -19,7 +19,7 @@ describe('selectableFields', () => {
 describe('buildPagePatch', () => {
   it('shapes each value according to its field kind', () => {
     const { patch } = buildPagePatch(
-      { title: 'Hello', status: 'live', '_pointers.author': '42' },
+      { en: { title: 'Hello', status: 'live', '_pointers.author': '42' } },
       SPECS,
       'en',
     );
@@ -30,13 +30,16 @@ describe('buildPagePatch', () => {
     });
   });
 
-  it('uses the host default language for localized fields', () => {
-    const { patch } = buildPagePatch({ title: 'Hello' }, SPECS, 'zh-hant');
-    expect(patch.lect).toEqual({ title: { 'zh-hant': 'Hello' } });
+  it('writes a localized value under the language it was read from', () => {
+    // Not under the default language: the source page a value came from is what
+    // decides its slot, which is the whole point of per-language sources.
+    const { patch } = buildPagePatch({ en: { title: 'Hello' } }, SPECS, 'zh-hant');
+    expect(patch.lect).toEqual({ title: { en: 'Hello' } });
   });
 
   it('routes the page pseudo-fields to columns, not into lect', () => {
-    const { patch } = buildPagePatch({ $name: 'A name', $slug: 'a-slug' }, SPECS, 'en');
+    const { patch } = buildPagePatch(
+      { en: { $name: 'A name', $slug: 'a-slug' } }, SPECS, 'en');
     expect(patch).toEqual({ name: 'A name', slug: 'a-slug', lect: {} });
   });
 
@@ -44,7 +47,7 @@ describe('buildPagePatch', () => {
     // The target page type can change under a watch; writing an unknown key
     // would put data where no editor can ever see or clear it.
     const { patch, unknownFields } = buildPagePatch(
-      { title: 'Hello', gone: 'value' },
+      { en: { title: 'Hello', gone: 'value' } },
       SPECS,
       'en',
     );
@@ -54,7 +57,7 @@ describe('buildPagePatch', () => {
 
   it('refuses prototype-polluting paths', () => {
     const { patch } = buildPagePatch(
-      { '__proto__.polluted': 'x' },
+      { en: { '__proto__.polluted': 'x' } },
       [{ path: '__proto__.polluted', kind: 'scalar' }],
       'en',
     );
@@ -63,7 +66,41 @@ describe('buildPagePatch', () => {
   });
 
   it('produces an empty patch for no values', () => {
-    expect(buildPagePatch({}, SPECS, 'en').patch).toEqual({ lect: {} });
+    expect(buildPagePatch(
+      { en: {} }, SPECS, 'en').patch).toEqual({ lect: {} });
+  });
+
+  it('fills one slot per language for a localized field', () => {
+    const { patch } = buildPagePatch(
+      { en: { title: 'Hello' }, 'zh-hant': { title: '你好' } },
+      SPECS,
+      'en',
+    );
+    expect(patch.lect).toEqual({ title: { en: 'Hello', 'zh-hant': '你好' } });
+  });
+
+  it('takes a single-valued field from the default language only', () => {
+    // A scalar, a pointer, the page name and the slug have exactly one value
+    // each — without a rule the languages would fight over the same key and the
+    // winner would depend on object order.
+    const { patch } = buildPagePatch(
+      {
+        'zh-hant': { status: '售罄', $name: '中文名', $slug: 'zh-slug', title: '你好' },
+        en: { status: 'sold out', $name: 'English name', $slug: 'en-slug', title: 'Hello' },
+      },
+      SPECS,
+      'en',
+    );
+    expect(patch.name).toBe('English name');
+    expect(patch.slug).toBe('en-slug');
+    expect(patch.lect.status).toBe('sold out');
+    // ...while the localized field still gets both.
+    expect(patch.lect.title).toEqual({ en: 'Hello', 'zh-hant': '你好' });
+  });
+
+  it('still writes the other languages when the default produced nothing', () => {
+    const { patch } = buildPagePatch({ 'zh-hant': { title: '你好' } }, SPECS, 'en');
+    expect(patch.lect).toEqual({ title: { 'zh-hant': '你好' } });
   });
 });
 

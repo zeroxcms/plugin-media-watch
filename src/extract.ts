@@ -47,6 +47,12 @@ export interface ExtractResult {
   key: string;
   /** The final, transformed value written to the field. */
   value: string;
+  /**
+   * Every match, transformed, in document order. `value` is one of these (or
+   * all of them joined) — this is what lets a single fetch feed several target
+   * pages, one per index, without re-parsing the document for each.
+   */
+  values: string[];
   /** How many elements the selector matched, before `multiple` was applied. */
   matches: number;
 }
@@ -191,17 +197,81 @@ export async function extractFromHtml(
   }
 
   return requests.map((request) => {
-    if (invalid.has(request.key)) return { key: request.key, value: '', matches: 0 };
+    if (invalid.has(request.key)) return { key: request.key, value: '', values: [], matches: 0 };
     const matches = counts.get(request.key) ?? 0;
     if (request.extract === 'count') {
-      return { key: request.key, value: String(matches), matches };
+      return { key: request.key, value: String(matches), values: [String(matches)], matches };
     }
-    const values = (collected.get(request.key) ?? []).map((value) => normalize(value, request.extract));
-    // Every match is collected either way, so `matches` still reports the true
-    // total — an editor picking an index needs to see how many there were.
-    const chosen = request.multiple ? values : valueAt(values, request.index ?? 0);
-    const joined = chosen.join(request.separator ?? '\n');
-    return { key: request.key, value: applyTransform(joined, request.transform ?? 'none'), matches };
+    // Transformed per match rather than after joining, so the Nth value means
+    // the same thing whether it is read on its own or as part of a joined list.
+    const values = (collected.get(request.key) ?? [])
+      .map((value) => applyTransform(normalize(value, request.extract), request.transform ?? 'none'));
+    // Every match is kept either way, so `matches` still reports the true total
+    // — an editor picking an index needs to see how many there were.
+    return { key: request.key, value: chooseValue(values, request), values, matches };
+  });
+}
+
+/**
+ * Picks the value a request wants out of its full list of matches.
+ *
+ * Separated from the extraction pass so a merged list — one assembled from
+ * several snapshots of a virtualized page — can be reduced the same way a
+ * single pass is.
+ */
+export function chooseValue(
+  values: string[],
+  request: Pick<ExtractRequest, 'index' | 'multiple' | 'separator'>,
+): string {
+  const chosen = request.multiple ? values : valueAt(values, request.index ?? 0);
+  return chosen.join(request.separator ?? '\n');
+}
+
+/**
+ * Combines per-snapshot results into one, in first-seen order.
+ *
+ * A virtualized list mounts only the rows near the viewport, so no single
+ * snapshot holds them all and the same row appears in several. Values are
+ * therefore de-duplicated: two rows that render identical text are
+ * indistinguishable to a selector, and collapsing them is far better than
+ * repeating the overlap between every pair of snapshots.
+ *
+ * With one snapshot nothing is merged or de-duplicated, so an ordinary page
+ * keeps exactly the behaviour it had.
+ */
+export function mergeExtractResults(
+  perSnapshot: ExtractResult[][],
+  requests: ExtractRequest[],
+): ExtractResult[] {
+  if (perSnapshot.length === 0) {
+    return requests.map((request) => ({ key: request.key, value: '', values: [], matches: 0 }));
+  }
+
+  // De-duplication is what makes overlapping snapshots add up, and it is also
+  // the one thing that would corrupt a normal page — where two rows may
+  // legitimately read the same. So it applies only when there is more than one
+  // snapshot to reconcile.
+  const overlapping = perSnapshot.length > 1;
+
+  return requests.map((request, position) => {
+    if (request.extract === 'count') {
+      // Nothing to de-duplicate: report the most the page ever showed at once.
+      const most = Math.max(...perSnapshot.map((results) => results[position]?.matches ?? 0));
+      return { key: request.key, value: String(most), values: [String(most)], matches: most };
+    }
+
+    const seen = new Set<string>();
+    const values: string[] = [];
+    for (const results of perSnapshot) {
+      for (const value of results[position]?.values ?? []) {
+        if (overlapping) {
+          if (seen.has(value)) continue;
+          seen.add(value);
+        }
+        values.push(value);
+      }
+    }
+    return { key: request.key, value: chooseValue(values, request), values, matches: values.length };
   });
 }
 

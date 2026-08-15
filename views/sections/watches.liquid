@@ -34,7 +34,7 @@
           </td>
           <td class="px-6 py-3 text-sm text-gray-500">{{ watch.interval }}</td>
           <td class="px-6 py-3 text-sm text-gray-500">
-            {% if watch.lastChecked != blank %}{{ watch.lastChecked }}{% else %}<span class="text-gray-400">never</span>{% endif %}
+            {% if watch.lastChecked != blank %}{{ watch.lastChecked | l10n_date }}{% else %}<span class="text-gray-400">never</span>{% endif %}
             {% if watch.lastStatus != blank %}
               {% if watch.statusTone == 'green' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ watch.lastStatus }}</span>
               {% elsif watch.statusTone == 'red' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ watch.lastStatus }}</span>
