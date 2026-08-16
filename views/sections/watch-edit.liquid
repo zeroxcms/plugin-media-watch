@@ -1,18 +1,17 @@
 <div class="flex items-start justify-between gap-4 mb-4">
   <div class="min-w-0 flex-1">
-    <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ watchesHref }}">Media watch</a>
+    <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ watchesHref }}">{{ "plugins.media-watch.nav.watches" | t: "Media watch" }}</a>
     {% if canEdit %}
-    <label for="watch-title" class="sr-only">Watch name</label>
+    <label for="watch-title" class="sr-only">{{ "plugins.media-watch.edit.watch_name" | t: "Watch name" }}</label>
     <input form="watch-editor-form" type="text" id="watch-title" name="name" required value="{{ name }}"
-           placeholder="Untitled watch"
+           placeholder="{{ "plugins.media-watch.edit.untitled" | t: "Untitled watch" }}"
            class="truncate w-full border-b border-transparent bg-transparent p-0 text-[2rem] font-bold text-gray-900 focus:border-indigo-500 focus:outline-none">
     {% else %}
     <h1 class="truncate text-[2rem] font-bold text-gray-900">{{ name }}</h1>
     {% endif %}
     <div class="mt-1 flex flex-wrap items-center gap-2">
-      {% if paused %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">Paused</span>
-      {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">Active</span>{% endif %}
-      {% if canEdit %}<span class="text-xs text-gray-400">The name saves with the form below.</span>{% endif %}
+      {% if paused %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ "plugins.media-watch.edit.paused" | t: "Paused" }}</span>
+      {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ "plugins.media-watch.edit.active" | t: "Active" }}</span>{% endif %}
     </div>
   </div>
   <div class="flex shrink-0 items-center gap-2">
@@ -30,31 +29,31 @@
     {% if statusAction != blank %}
     <form method="post" action="{{ statusAction }}">
       <input type="hidden" name="status" value="{{ nextStatus }}">
-      <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit">{{ statusLabel }}</button>
+      <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit">{{ statusLabelKey | t: statusLabel }}</button>
     </form>
     {% endif %}
-    {% if deleteHref != blank %}<a class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700" title="Delete watch" aria-label="Delete watch" href="{{ deleteHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg></a>{% endif %}
+    {% if deleteHref != blank %}<a class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700" title="{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}" aria-label="{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}" href="{{ deleteHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg></a>{% endif %}
   </div>
 </div>
 
-{% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{{ flash }}</p>{% endif %}
-{% if unsaved %}<p class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">This preview used the values below, which are <strong>not saved yet</strong>. Press Save to keep them.</p>{% endif %}
+{% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{% if flashKey != blank %}{{ flashKey | t: flash }}{% else %}{{ flash }}{% endif %}</p>{% endif %}
+{% if unsaved %}<p class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">{{ "plugins.media-watch.edit.unsaved_preview" | t: "This preview used the values below, which are not saved yet. Press Save to keep them." }}</p>{% endif %}
 {% for error in errors %}<p class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ error }}</p>{% endfor %}
-{% if blocked != blank %}<p class="mb-4 rounded-lg border border-gray-200 bg-yellow-100 px-4 py-3 text-sm text-yellow-800">{{ blocked }} This watch is not being checked yet.</p>{% endif %}
+{% if blocked != blank %}<p class="mb-4 rounded-lg border border-gray-200 bg-yellow-100 px-4 py-3 text-sm text-yellow-800">{{ blockedKey | t: blocked }} {{ "plugins.media-watch.edit.not_checked_yet" | t: "This watch is not being checked yet." }}</p>{% endif %}
 
 {% if run %}
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
   <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
-    <h2 class="text-sm font-semibold text-gray-900">{% if run.preview %}Preview{% else %}Run result{% endif %}</h2>
-    {% if run.tone == 'green' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ run.status }}</span>
-    {% elsif run.tone == 'red' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ run.status }}</span>
-    {% elsif run.tone == 'yellow' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">{{ run.status }}</span>
-    {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ run.status }}</span>{% endif %}
+    <h2 class="text-sm font-semibold text-gray-900">{% if run.preview %}{{ "plugins.media-watch.common.preview" | t: "Preview" }}{% else %}{{ "plugins.media-watch.edit.run_result" | t: "Run result" }}{% endif %}</h2>
+    {% if run.tone == 'green' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ run.statusKey | t: run.status }}</span>
+    {% elsif run.tone == 'red' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ run.statusKey | t: run.status }}</span>
+    {% elsif run.tone == 'yellow' %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">{{ run.statusKey | t: run.status }}</span>
+    {% else %}<span class="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ run.statusKey | t: run.status }}</span>{% endif %}
   </div>
   <div class="px-6 py-4">
-    <p class="text-sm text-gray-700">{{ run.message }}</p>
+    <p class="text-sm text-gray-700">{{ run.messageKey | t: run.message | replace: "{count}", run.count | replace: "{created}", run.created }}{% if run.publishNoteKey != blank %} {{ run.publishNoteKey | t: run.publishNote | replace: "{error}", run.publishError }}{% endif %}</p>
     {% if run.error != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ run.error }}</p>{% endif %}
-    {% if run.changedFields != blank %}<p class="mt-2 text-xs text-gray-500">Changed: {{ run.changedFields }}</p>{% endif %}
+    {% if run.changedFields != blank %}<p class="mt-2 text-xs text-gray-500">{{ "plugins.media-watch.edit.changed_fields" | t: "Changed:" }} {{ run.changedFields }}</p>{% endif %}
   </div>
 
   {% for language in run.languages %}
@@ -71,8 +70,8 @@
     {% for target in language.targets %}
     {% if language.multiTarget %}
     <div class="px-6 py-2 bg-gray-50 border-t border-b border-gray-200">
-      <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Index {{ target.index }}</span>
-      {% if target.pageId %}<span class="text-xs text-gray-400">→ page #{{ target.pageId }}</span>{% endif %}
+      <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.match_index_n" | t: "Index {index}" | replace: "{index}", target.index }}</span>
+      {% if target.pageId %}<span class="text-xs text-gray-400">→ {{ "plugins.media-watch.edit.to_page" | t: "page #{id}" | replace: "{id}", target.pageId }}</span>{% endif %}
     </div>
     {% endif %}
     {% if target.values != empty %}
@@ -80,17 +79,17 @@
       <table class="w-full min-w-[560px] text-left">
         {% unless language.multiTarget %}
         <thead class="bg-gray-50 border-t border-b border-gray-200"><tr>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_field" | t: "Field" }}</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_matches" | t: "Matches" }}</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_value" | t: "Value" }}</th>
         </tr></thead>
         {% endunless %}
         <tbody class="divide-y divide-gray-100">
           {% for value in target.values %}
           <tr>
-            <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
+            <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{% if value.fieldKey != blank %}{{ value.fieldKey | t: value.field | replace: "{name}", value.fieldParam }}{% else %}{{ value.field }}{% endif %}</td>
             <td class="px-6 py-3 text-sm {% if value.matches == 0 %}text-red-600{% else %}text-gray-500{% endif %}">{{ value.matches }}</td>
-            <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{% if value.empty %}<span class="text-gray-400">(nothing matched)</span>{% else %}{{ value.value }}{% endif %}</td>
+            <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{% if value.empty %}<span class="text-gray-400">{{ "plugins.media-watch.edit.nothing_matched" | t: "(nothing matched)" }}</span>{% else %}{{ value.value }}{% endif %}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -100,11 +99,11 @@
     {% endfor %}
     {% if language.hasJsonSources %}
     <div class="px-6 py-3 border-t border-gray-100">
-      <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">JSON the page fetched</h3>
+      <h3 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{{ "plugins.media-watch.edit.json_fetched" | t: "JSON the page fetched" }}</h3>
       <ul class="space-y-1">
         {% for source in language.jsonSources %}<li class="text-xs text-gray-500 font-mono break-all">{{ source }}</li>{% endfor %}
       </ul>
-      <p class="mt-2 text-xs text-gray-400">Use one of these with a JSON field row — put part of the URL in the filter box to pin a row to it.</p>
+      <p class="mt-2 text-xs text-gray-400">{{ "plugins.media-watch.edit.json_fetched_hint" | t: "Use one of these with a JSON field row — put part of the URL in the filter box to pin a row to it." }}</p>
     </div>
     {% endif %}
     {% if language.steps != empty %}
@@ -146,104 +145,108 @@
 
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor{% if hasLanguages %} <span class="text-gray-400">({{ defaultLanguage }})</span>{% endif %}</label>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">{{ "plugins.media-watch.edit.link_to_monitor" | t: "Link to monitor" }}{% if hasLanguages %} <span class="text-gray-400">({{ defaultLanguage }})</span>{% endif %}</label>
       <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="@url" type="url" value="{{ url }}" required>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">How to fetch</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">{{ "plugins.media-watch.edit.how_to_fetch" | t: "How to fetch" }}</label>
         <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="@fetch_mode" data-watch-mode>
-          <option value="http" {% unless isBrowser %}selected{% endunless %}>HTTP — plain request</option>
-          <option value="browser" {% if isBrowser %}selected{% endif %}>Browser — runs JavaScript</option>
+          <option value="http" {% unless isBrowser %}selected{% endunless %}>{{ "plugins.media-watch.edit.fetch_http" | t: "HTTP — plain request" }}</option>
+          <option value="browser" {% if isBrowser %}selected{% endif %}>{{ "plugins.media-watch.edit.fetch_browser" | t: "Browser — runs JavaScript" }}</option>
         </select>
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">Check every (minutes)</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">{{ "plugins.media-watch.edit.check_every" | t: "Check every (minutes)" }}</label>
         <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-interval" name="@interval" type="number" min="{{ minInterval }}" step="5" value="{{ interval }}">
       </div>
     </div>
 
-    <details class="rounded-lg border border-gray-200" {% if hasAdvancedSource %}open{% endif %}>
-      <summary class="flex h-10 cursor-pointer items-center px-3 text-sm font-medium text-gray-700">More source options{% if languageCount > 0 %} <span class="ml-1 text-xs text-gray-400">{{ languageCount }} extra language{% unless languageCount == 1 %}s{% endunless %}</span>{% endif %}</summary>
+    <details class="group rounded-lg border border-gray-200" {% if hasAdvancedSource %}open{% endif %}>
+      <summary class="flex h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-gray-700 [&::-webkit-details-marker]:hidden">
+        <svg class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"></use></svg>
+        <span>{{ "plugins.media-watch.edit.more_source_options" | t: "More source options" }}</span>
+        {% if languageCount > 0 %}<span class="text-xs text-gray-400">{% if languageCount == 1 %}{{ "plugins.media-watch.edit.extra_language_one" | t: "1 extra language" }}{% else %}{{ "plugins.media-watch.edit.extra_language_many" | t: "{count} extra languages" | replace: "{count}", languageCount }}{% endif %}</span>{% endif %}
+      </summary>
       <div class="border-t border-gray-200 p-3 space-y-4">
         {% if hasLanguages %}
         <div>
           <div class="flex items-center justify-between gap-4 mb-1">
             <div>
-              <span class="block text-sm font-medium text-gray-700">Other languages</span>
-              <p class="text-xs text-gray-500">Fetched with the same steps and selectors. Only fields that allow multiple languages are filled per language — everything else comes from {{ defaultLanguage }}.</p>
+              <span class="block text-sm font-medium text-gray-700">{{ "plugins.media-watch.edit.other_languages" | t: "Other languages" }}</span>
+              <p class="text-xs text-gray-500">{{ "plugins.media-watch.edit.other_languages_hint" | t: "Fetched with the same steps and selectors. Only fields that allow multiple languages are filled per language — everything else comes from {language}." | replace: "{language}", defaultLanguage }}</p>
             </div>
-            {% if canAddLanguage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addSourceAction }}">Add language</button>{% endif %}
+            {% if canAddLanguage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addSourceAction }}">{{ "plugins.media-watch.edit.add_language" | t: "Add language" }}</button>{% endif %}
           </div>
           {% for source in sources %}
           <div class="flex items-center gap-2 mt-2">
-            <select class="block w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@language" aria-label="Language">
-              <option value="">Language…</option>
+            <select class="block w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@language" aria-label="{{ "plugins.media-watch.edit.language" | t: "Language" }}">
+              <option value="">{{ "plugins.media-watch.edit.language_choose" | t: "Language…" }}</option>
               {% for language in source.languages %}<option value="{{ language.value }}" {% if language.selected %}selected{% endif %}>{{ language.value }}</option>{% endfor %}
-              {% if source.unknownLanguage %}<option value="{{ source.language }}" selected>{{ source.language }} (not configured)</option>{% endif %}
+              {% if source.unknownLanguage %}<option value="{{ source.language }}" selected>{{ "plugins.media-watch.edit.language_not_configured" | t: "{language} (not configured)" | replace: "{language}", source.language }}</option>{% endif %}
             </select>
-            <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@url" type="url" value="{{ source.url }}" placeholder="https://example.com/en/…" aria-label="Link for this language">
-            <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ source.deleteAction }}" title="Remove language" aria-label="Remove language">
+            <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@url" type="url" value="{{ source.url }}" placeholder="https://example.com/en/…" aria-label="{{ "plugins.media-watch.edit.language_link" | t: "Link for this language" }}">
+            <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ source.deleteAction }}" title="{{ "plugins.media-watch.edit.remove_language" | t: "Remove language" }}" aria-label="{{ "plugins.media-watch.edit.remove_language" | t: "Remove language" }}">
               <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
             </button>
           </div>
           {% else %}
-          <p class="mt-1 text-sm text-gray-400">Only {{ defaultLanguage }} is fetched.</p>
+          <p class="mt-1 text-sm text-gray-400">{{ "plugins.media-watch.edit.only_language_fetched" | t: "Only {language} is fetched." | replace: "{language}", defaultLanguage }}</p>
           {% endfor %}
         </div>
         {% endif %}
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-ua">User agent</label>
-          <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" id="watch-ua" name="@user_agent" type="text" value="{{ userAgent }}" placeholder="Leave blank for the default">
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-ua">{{ "plugins.media-watch.edit.user_agent" | t: "User agent" }}</label>
+          <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" id="watch-ua" name="@user_agent" type="text" value="{{ userAgent }}" placeholder="{{ "plugins.media-watch.edit.user_agent_placeholder" | t: "Leave blank for the default" }}">
         </div>
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-notes">Notes</label>
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-notes">{{ "plugins.media-watch.edit.notes" | t: "Notes" }}</label>
           <textarea class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-notes" name=".notes|{{ language }}" rows="2">{{ notes }}</textarea>
         </div>
       </div>
     </details>
   </div>
 
-  <details class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-steps {% if stepCount > 0 %}open{% endif %}>
-    <summary class="flex cursor-pointer items-center justify-between gap-4 px-6 py-4">
-      <span class="text-sm font-semibold text-gray-900">Steps before capture</span>
-      <span class="text-xs text-gray-400">{% if stepCount > 0 %}{{ stepCount }} step{% unless stepCount == 1 %}s{% endunless %}{% else %}none — captured as soon as it loads{% endif %}</span>
+  <details class="group bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-steps {% if stepCount > 0 %}open{% endif %}>
+    <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-4 [&::-webkit-details-marker]:hidden">
+      <span class="flex items-center gap-2 text-sm font-semibold text-gray-900"><svg class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"></use></svg>{{ "plugins.media-watch.edit.steps_title" | t: "Steps before capture" }}</span>
+      <span class="text-xs text-gray-400">{% if stepCount == 1 %}{{ "plugins.media-watch.edit.step_one" | t: "1 step" }}{% elsif stepCount > 1 %}{{ "plugins.media-watch.edit.step_many" | t: "{count} steps" | replace: "{count}", stepCount }}{% else %}{{ "plugins.media-watch.edit.step_none" | t: "none — captured as soon as it loads" }}{% endif %}</span>
     </summary>
     <div class="border-t border-gray-200">
       <div class="flex items-start justify-between gap-4 px-6 py-3">
       <div>
-        <p class="text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them. For a list that loads more as you scroll, add a <strong>Scroll to bottom</strong> step: it keeps scrolling until the page stops growing, so you do not have to guess how many times.</p>
+        <p class="text-sm text-gray-500">{{ "plugins.media-watch.edit.steps_hint" | t: "Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them. For a list that loads more as you scroll, add a “Scroll to bottom” step: it keeps scrolling until the page stops growing, so you do not have to guess how many times." }}</p>
       </div>
-      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addStepAction }}">Add step</button>
+      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addStepAction }}">{{ "plugins.media-watch.edit.add_step" | t: "Add step" }}</button>
     </div>
     <div class="overflow-x-auto w-full">
       <table class="w-full min-w-[720px] text-left">
         <thead class="bg-gray-50 border-b border-gray-200"><tr>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Action</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Selector</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Timing (ms)</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_action" | t: "Action" }}</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_selector" | t: "Selector" }}</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_value" | t: "Value" }}</th>
+          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_timing" | t: "Timing (ms)" }}</th>
           <th class="px-6 py-3"></th>
         </tr></thead>
         <tbody class="divide-y divide-gray-100">
           {% for step in steps %}
           <tr data-watch-step>
             <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@action" data-step-action aria-label="Step action">
-                {% for action in step.actions %}<option value="{{ action.value }}" {% if action.selected %}selected{% endif %}>{{ action.label }}</option>{% endfor %}
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@action" data-step-action aria-label="{{ "plugins.media-watch.edit.step_action" | t: "Step action" }}">
+                {% for action in step.actions %}<option value="{{ action.value }}" {% if action.selected %}selected{% endif %}>{{ action.labelKey | t: action.label }}</option>{% endfor %}
               </select>
             </td>
-            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ step.prefix }}@selector" type="text" value="{{ step.selector }}" placeholder="{% if step.usesSelector %}.load-more{% else %}—{% endif %}" aria-label="Step selector" data-step-selector></td>
-            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@value" type="text" value="{{ step.value }}" placeholder="{% if step.usesValue %}{{ step.valueLabel }}{% else %}—{% endif %}" aria-label="Step value" data-step-value></td>
-            <td class="px-6 py-3"><input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@timeout" type="number" min="100" step="100" value="{{ step.timeout }}" aria-label="{{ step.timeoutLabel }}"></td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ step.prefix }}@selector" type="text" value="{{ step.selector }}" placeholder="{% if step.usesSelector %}.load-more{% else %}—{% endif %}" aria-label="{{ "plugins.media-watch.edit.step_selector" | t: "Step selector" }}" data-step-selector></td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@value" type="text" value="{{ step.value }}" placeholder="{% if step.usesValue %}{{ step.valueLabelKey | t: step.valueLabel }}{% else %}—{% endif %}" aria-label="{{ "plugins.media-watch.edit.step_value" | t: "Step value" }}" data-step-value></td>
+            <td class="px-6 py-3"><input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@timeout" type="number" min="100" step="100" value="{{ step.timeout }}" aria-label="{{ step.timeoutLabelKey | t: step.timeoutLabel }}"></td>
             <td class="px-6 py-3 text-right">
-              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ step.deleteAction }}" title="Remove step" aria-label="Remove step">
+              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ step.deleteAction }}" title="{{ "plugins.media-watch.edit.remove_step" | t: "Remove step" }}" aria-label="{{ "plugins.media-watch.edit.remove_step" | t: "Remove step" }}">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
               </button>
             </td>
           </tr>
           {% else %}
-          <tr><td colspan="5" class="px-6 py-8 text-center text-sm text-gray-400">No steps — the page is captured as soon as it loads.</td></tr>
+          <tr><td colspan="5" class="px-6 py-8 text-center text-sm text-gray-400">{{ "plugins.media-watch.edit.no_steps" | t: "No steps — the page is captured as soon as it loads." }}</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -254,57 +257,61 @@
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">Page type to fill</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">{{ "plugins.media-watch.edit.page_type_to_fill" | t: "Page type to fill" }}</label>
         <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-page-type" name="@target_page_type" required>
-          <option value="">Choose a page type…</option>
+          <option value="">{{ "plugins.media-watch.edit.choose_page_type" | t: "Choose a page type…" }}</option>
           {% for pageType in pageTypes %}<option value="{{ pageType.value }}" {% if pageType.selected %}selected{% endif %}>{{ pageType.value }}</option>{% endfor %}
         </select>
-        <p class="mt-1 text-xs text-gray-500">Save after changing this to load its fields below.</p>
+        <p class="mt-1 text-xs text-gray-500">{{ "plugins.media-watch.edit.page_type_hint" | t: "Save after changing this to load its fields below." }}</p>
       </div>
       <div>
-        <span class="block text-sm font-medium text-gray-700 mb-1">Draft page</span>
+        <span class="block text-sm font-medium text-gray-700 mb-1">{{ "plugins.media-watch.edit.draft_page" | t: "Draft page" }}</span>
         {% if targetPageHref != blank %}
-        <a class="inline-flex h-10 items-center text-sm text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">Open page #{{ targetPageId }}</a>
+        <a class="inline-flex h-10 items-center text-sm text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">{{ "plugins.media-watch.edit.open_page" | t: "Open page #{id}" | replace: "{id}", targetPageId }}</a>
         {% elsif targetCount > 0 %}
-        <span class="inline-flex h-10 items-center text-sm text-gray-400">{{ targetCount }} page{% unless targetCount == 1 %}s{% endunless %} mapped below</span>
+        <span class="inline-flex h-10 items-center text-sm text-gray-400">{% if targetCount == 1 %}{{ "plugins.media-watch.edit.pages_mapped_one" | t: "1 page mapped below" }}{% else %}{{ "plugins.media-watch.edit.pages_mapped_many" | t: "{count} pages mapped below" | replace: "{count}", targetCount }}{% endif %}</span>
         {% else %}
-        <span class="inline-flex h-10 items-center text-sm text-gray-400">Created on the first change</span>
+        <span class="inline-flex h-10 items-center text-sm text-gray-400">{{ "plugins.media-watch.edit.created_on_first_change" | t: "Created on the first change" }}</span>
         {% endif %}
       </div>
     </div>
     <label class="flex items-center gap-2 text-sm text-gray-700">
       <input type="hidden" name="@auto_publish" value="">
       <input type="checkbox" name="@auto_publish" value="1" class="rounded border-gray-300" {% if autoPublish %}checked{% endif %}>
-      Publish the draft automatically whenever the link changes
+      {{ "plugins.media-watch.edit.auto_publish" | t: "Publish the draft automatically whenever the link changes" }}
     </label>
 
-    <details class="rounded-lg border border-gray-200" {% if hasAdvancedTarget %}open{% endif %}>
-      <summary class="flex h-10 cursor-pointer items-center px-3 text-sm font-medium text-gray-700">Write to several pages{% if targetCount > 0 %} <span class="ml-1 text-xs text-gray-400">{{ targetCount }} bound</span>{% endif %}</summary>
+    <details class="group rounded-lg border border-gray-200" {% if hasAdvancedTarget %}open{% endif %}>
+      <summary class="flex h-10 cursor-pointer list-none items-center gap-2 px-3 text-sm font-medium text-gray-700 [&::-webkit-details-marker]:hidden">
+        <svg class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"></use></svg>
+        <span>{{ "plugins.media-watch.edit.several_pages" | t: "Write to several pages" }}</span>
+        {% if targetCount > 0 %}<span class="text-xs text-gray-400">{{ "plugins.media-watch.edit.bound_count" | t: "{count} bound" | replace: "{count}", targetCount }}</span>{% endif %}
+      </summary>
       <div class="border-t border-gray-200 p-3 space-y-3">
         <div class="flex items-start justify-between gap-4">
-          <p class="text-xs text-gray-500">When the link lists several items, bind an existing page to each. Index 0 is the first match — run a preview to see what is at each. While any row is set, these pages are updated instead of the single draft above, and every “One match” field reads its value at that row’s index.</p>
-          {% if canAddPage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addTargetAction }}">Add page</button>{% endif %}
+          <p class="text-xs text-gray-500">{{ "plugins.media-watch.edit.several_pages_hint" | t: "When the link lists several items, bind an existing page to each. Index 0 is the first match — run a preview to see what is at each. While any row is set, these pages are updated instead of the single draft above, and every “One match” field reads its value at that row’s index." }}</p>
+          {% if canAddPage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addTargetAction }}">{{ "plugins.media-watch.edit.add_page" | t: "Add page" }}</button>{% endif %}
         </div>
         {% unless hasCandidates %}
-        <p class="rounded-lg border border-gray-200 bg-yellow-100 px-3 py-2 text-sm text-yellow-800">No existing {{ targetPageType }} pages to choose from yet. Create them first, then bind them here.</p>
+        <p class="rounded-lg border border-gray-200 bg-yellow-100 px-3 py-2 text-sm text-yellow-800">{{ "plugins.media-watch.edit.no_candidates" | t: "No existing {pageType} pages to choose from yet. Create them first, then bind them here." | replace: "{pageType}", targetPageType }}</p>
         {% endunless %}
         {% for target in targets %}
         <div class="flex items-center gap-2">
-          <input class="block w-20 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@index" type="number" step="1" value="{{ target.index }}" aria-label="Match index">
-          <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@page_id" aria-label="Page to update">
-            <option value="">Choose a page…</option>
+          <input class="block w-20 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@index" type="number" step="1" value="{{ target.index }}" aria-label="{{ "plugins.media-watch.edit.match_index" | t: "Match index" }}">
+          <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@page_id" aria-label="{{ "plugins.media-watch.edit.page_to_update" | t: "Page to update" }}">
+            <option value="">{{ "plugins.media-watch.edit.choose_page" | t: "Choose a page…" }}</option>
             {% for page in target.pages %}<option value="{{ page.value }}" {% if page.selected %}selected{% endif %}>{{ page.label }}</option>{% endfor %}
-            {% if target.missingPage %}<option value="{{ target.pageId }}" selected>#{{ target.pageId }} (not in the list)</option>{% endif %}
+            {% if target.missingPage %}<option value="{{ target.pageId }}" selected>{{ "plugins.media-watch.edit.page_not_listed" | t: "#{id} (not in the list)" | replace: "{id}", target.pageId }}</option>{% endif %}
           </select>
-          <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ target.deleteAction }}" title="Remove row" aria-label="Remove row">
+          <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ target.deleteAction }}" title="{{ "plugins.media-watch.edit.remove_row" | t: "Remove row" }}" aria-label="{{ "plugins.media-watch.edit.remove_row" | t: "Remove row" }}">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
           </button>
         </div>
         {% else %}
-        <p class="text-sm text-gray-400">No rows — the watch keeps the single draft page above up to date.</p>
+        <p class="text-sm text-gray-400">{{ "plugins.media-watch.edit.no_target_rows" | t: "No rows — the watch keeps the single draft page above up to date." }}</p>
         {% endfor %}
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-parent">Parent page id <span class="text-gray-400">(optional, for pages this watch creates)</span></label>
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-parent">{{ "plugins.media-watch.edit.parent_page_id" | t: "Parent page id" }} <span class="text-gray-400">{{ "plugins.media-watch.edit.parent_page_id_hint" | t: "(optional, for pages this watch creates)" }}</span></label>
           <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-parent" name="@target_parent_id" type="number" min="1" value="{{ targetParentId }}">
         </div>
       </div>
@@ -314,68 +321,72 @@
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-fields>
     <div class="flex items-start justify-between gap-4 px-6 py-4 border-b border-gray-200">
       <div>
-        <h2 class="text-sm font-semibold text-gray-900">Fields to capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Each row reads one value and writes it into one field. <strong>JSON</strong> rows read the data the page fetched for itself — complete and correctly aligned. <strong>HTML</strong> rows use a CSS selector on the captured page.</p>
+        <h2 class="text-sm font-semibold text-gray-900">{{ "plugins.media-watch.edit.fields_title" | t: "Fields to capture" }}</h2>
+        <p class="mt-1 text-sm text-gray-500">{{ "plugins.media-watch.edit.fields_hint" | t: "Each row reads one value and writes it into one field. JSON rows read the data the page fetched for itself — complete and correctly aligned. HTML rows use a CSS selector on the captured page." }}</p>
       </div>
-      <button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addMappingAction }}">Add field</button>
+      <button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addMappingAction }}">{{ "plugins.media-watch.edit.add_field" | t: "Add field" }}</button>
     </div>
     {% unless hasFields %}
-    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-100 border-b border-gray-200">Choose a page type above and save — its fields then appear in the Field column.</p>
+    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-100 border-b border-gray-200">{{ "plugins.media-watch.edit.no_fields_yet" | t: "Choose a page type above and save — its fields then appear in the Field column." }}</p>
     {% endunless %}
     <div class="divide-y divide-gray-100">
       {% for mapping in mappings %}
       <div class="px-6 py-3" data-watch-field>
         <div class="flex items-start gap-2">
-          <select class="block w-28 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@source" aria-label="Read from">
-            {% for source in mapping.sources %}<option value="{{ source.value }}" {% if source.selected %}selected{% endif %}>{{ source.label }}</option>{% endfor %}
+          <select class="block w-28 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@source" aria-label="{{ "plugins.media-watch.edit.read_from" | t: "Read from" }}">
+            {% for source in mapping.sources %}<option value="{{ source.value }}" {% if source.selected %}selected{% endif %}>{{ source.labelKey | t: source.label }}</option>{% endfor %}
           </select>
-          <input class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@selector" type="text" value="{{ mapping.selector }}" placeholder="{% if mapping.isJson %}$..items[*].name{% else %}article h1{% endif %}" aria-label="Selector or JSON path">
+          <input class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@selector" type="text" value="{{ mapping.selector }}" placeholder="{% if mapping.isJson %}$..items[*].name{% else %}article h1{% endif %}" aria-label="{{ "plugins.media-watch.edit.selector_or_path" | t: "Selector or JSON path" }}">
           <span class="flex h-9 shrink-0 items-center text-sm text-gray-400" aria-hidden="true">&rarr;</span>
-          <select class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@field" aria-label="Target field">
-            <option value="">Into field…</option>
-            {% for field in mapping.fields %}<option value="{{ field.value }}" {% if field.selected %}selected{% endif %}>{{ field.label }}</option>{% endfor %}
-            {% if mapping.fieldMissing %}<option value="{{ mapping.field }}" selected>{{ mapping.field }} (not in this page type)</option>{% endif %}
+          <select class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@field" aria-label="{{ "plugins.media-watch.edit.target_field" | t: "Target field" }}">
+            <option value="">{{ "plugins.media-watch.edit.into_field" | t: "Into field…" }}</option>
+            {% for field in mapping.fields %}<option value="{{ field.value }}" {% if field.selected %}selected{% endif %}>{% if field.fieldKey != blank %}{{ field.fieldKey | t: field.field | replace: "{name}", field.fieldParam }}{% else %}{{ field.field }}{% endif %}</option>{% endfor %}
+            {% if mapping.fieldMissing %}<option value="{{ mapping.field }}" selected>{{ "plugins.media-watch.edit.field_not_in_type" | t: "{field} (not in this page type)" | replace: "{field}", mapping.field }}</option>{% endif %}
           </select>
-          <button class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ mapping.deleteAction }}" title="Remove field" aria-label="Remove field">
+          <button class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ mapping.deleteAction }}" title="{{ "plugins.media-watch.edit.remove_field" | t: "Remove field" }}" aria-label="{{ "plugins.media-watch.edit.remove_field" | t: "Remove field" }}">
             <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
           </button>
         </div>
-        <details class="mt-2">
-          <summary class="cursor-pointer text-xs text-gray-500 hover:text-gray-700">Options <span class="text-gray-400">— {{ mapping.optionsSummary }}</span></summary>
+        <details class="group mt-2">
+          <summary class="flex cursor-pointer list-none items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 [&::-webkit-details-marker]:hidden">
+            <svg class="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#chevron-right"></use></svg>
+            <span>{{ "plugins.media-watch.edit.options" | t: "Options" }}</span>
+            <span class="text-gray-400">— {% if mapping.summaryExtractKey != blank %}{{ mapping.summaryExtractKey | t: mapping.summaryExtract }}{% else %}{{ "plugins.media-watch.extract.attr" | t: "attribute" }} {{ mapping.summaryAttribute }}{% endif %} · {{ mapping.summaryMatchesKey | t: mapping.summaryMatches | replace: "{index}", mapping.matchIndex }}{% if mapping.summaryTransformKey != blank %} · {{ mapping.summaryTransformKey | t: mapping.summaryTransform }}{% endif %}</span>
+          </summary>
           <div class="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Take</label>
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@extract" data-map-extract aria-label="What to take">
-                {% for extract in mapping.extracts %}<option value="{{ extract.value }}" {% if extract.selected %}selected{% endif %}>{{ extract.value }}</option>{% endfor %}
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.take" | t: "Take" }}</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@extract" data-map-extract aria-label="{{ "plugins.media-watch.edit.what_to_take" | t: "What to take" }}">
+                {% for extract in mapping.extracts %}<option value="{{ extract.value }}" {% if extract.selected %}selected{% endif %}>{{ extract.labelKey | t: extract.label }}</option>{% endfor %}
               </select>
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Attribute</label>
-              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="Attribute name" data-map-attribute>
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.attribute" | t: "Attribute" }}</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="{{ "plugins.media-watch.edit.attribute_name" | t: "Attribute name" }}" data-map-attribute>
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Transform</label>
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@transform" aria-label="Transform">
-                {% for transform in mapping.transformOptions %}<option value="{{ transform.value }}" {% if transform.selected %}selected{% endif %}>{{ transform.value }}</option>{% endfor %}
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.transform" | t: "Transform" }}</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@transform" aria-label="{{ "plugins.media-watch.edit.transform" | t: "Transform" }}">
+                {% for transform in mapping.transformOptions %}<option value="{{ transform.value }}" {% if transform.selected %}selected{% endif %}>{{ transform.labelKey | t: transform.label }}</option>{% endfor %}
               </select>
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Matches</label>
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@multiple" data-map-multiple aria-label="Which matches">
-                {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.label }}</option>{% endfor %}
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.matches" | t: "Matches" }}</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@multiple" data-map-multiple aria-label="{{ "plugins.media-watch.edit.which_matches" | t: "Which matches" }}">
+                {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.labelKey | t: multiple.label }}</option>{% endfor %}
               </select>
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Index</label>
-              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@index" type="number" step="1" value="{{ mapping.matchIndex }}" placeholder="0" aria-label="Match index" title="0 is the first match, -1 the last" data-map-index>
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.index" | t: "Index" }}</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@index" type="number" step="1" value="{{ mapping.matchIndex }}" placeholder="0" aria-label="{{ "plugins.media-watch.edit.match_index" | t: "Match index" }}" title="{{ "plugins.media-watch.edit.index_hint" | t: "0 is the first match, -1 the last" }}" data-map-index>
             </div>
             <div>
-              <label class="block text-xs text-gray-500 mb-1">Separator</label>
-              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches" data-map-separator>
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.separator" | t: "Separator" }}</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="{{ "plugins.media-watch.edit.separator_hint" | t: "Separator between matches" }}" data-map-separator>
             </div>
             <div class="sm:col-span-2">
-              <label class="block text-xs text-gray-500 mb-1">From response <span class="text-gray-400">(JSON only)</span></label>
-              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@from" type="text" value="{{ mapping.from }}" placeholder="part of the response URL" aria-label="Response URL filter">
+              <label class="block text-xs text-gray-500 mb-1">{{ "plugins.media-watch.edit.from_response" | t: "From response" }} <span class="text-gray-400">{{ "plugins.media-watch.edit.json_only" | t: "(JSON only)" }}</span></label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@from" type="text" value="{{ mapping.from }}" placeholder="{{ "plugins.media-watch.edit.from_response_placeholder" | t: "part of the response URL" }}" aria-label="{{ "plugins.media-watch.edit.from_response_label" | t: "Response URL filter" }}">
             </div>
           </div>
         </details>
@@ -385,32 +396,34 @@
   </div>
 
   <div class="flex flex-wrap items-center gap-2 mb-6">
-    {% if canEdit %}<button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit" name="action" value="update">Save</button>{% endif %}
+    {% if canEdit %}<button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit" name="action" value="update">{{ "plugins.media-watch.common.save" | t: "Save" }}</button>{% endif %}
     {%- comment -%}
       Preview and Run are plugin actions, not page saves, so they post this form
       to the plugin instead of the CMS. Preview fetches with what is on screen
       and writes nothing; Run also persists the definition it ran.
     {%- endcomment -%}
     {% if previewAction != blank %}
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ previewAction }}">Preview</button>
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ previewAction }}">{{ "plugins.media-watch.common.preview" | t: "Preview" }}</button>
     {% endif %}
     {% if runAction != blank %}
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ runAction }}">Save &amp; run now</button>
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ runAction }}">{{ "plugins.media-watch.common.save_and_run" | t: "Save & run now" }}</button>
     {% endif %}
-    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ watchesHref }}">Back</a>
+    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ watchesHref }}">{{ "plugins.media-watch.common.back" | t: "Back" }}</a>
   </div>
 </form>
 
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
   <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
-    <h2 class="text-sm font-semibold text-gray-900">Last check</h2>
-    <span class="text-xs text-gray-500">{{ runCount }} run{% unless runCount == 1 %}s{% endunless %} · {{ changeCount }} change{% unless changeCount == 1 %}s{% endunless %}</span>
+    <h2 class="text-sm font-semibold text-gray-900">{{ "plugins.media-watch.edit.last_check" | t: "Last check" }}</h2>
+    <span class="text-xs text-gray-500">{% if runCount == 1 %}{{ "plugins.media-watch.edit.run_one" | t: "1 run" }}{% else %}{{ "plugins.media-watch.edit.run_many" | t: "{count} runs" | replace: "{count}", runCount }}{% endif %} · {% if changeCount == 1 %}{{ "plugins.media-watch.list.change_one" | t: "1 change" }}{% else %}{{ "plugins.media-watch.list.change_many" | t: "{count} changes" | replace: "{count}", changeCount }}{% endif %}</span>
   </div>
   <div class="px-6 py-4">
     {% if lastChecked == blank %}
-    <p class="text-sm text-gray-400">Not checked yet.</p>
+    <p class="text-sm text-gray-400">{{ "plugins.media-watch.edit.not_checked" | t: "Not checked yet." }}</p>
     {% else %}
-    <p class="text-sm text-gray-700">{{ lastStatus }} at {{ lastChecked | l10n_date }}{% if lastChanged != blank %} · last change {{ lastChanged | l10n_date }}{% endif %}</p>
+    {% assign checkedAt = lastChecked | l10n_date %}
+    {% assign changedAt = lastChanged | l10n_date %}
+    <p class="text-sm text-gray-700">{{ lastStatusKey | t: lastStatus }} {{ "plugins.media-watch.edit.at_time" | t: "at {time}" | replace: "{time}", checkedAt }}{% if lastChanged != blank %} · {{ "plugins.media-watch.edit.last_change_at" | t: "last change {time}" | replace: "{time}", changedAt }}{% endif %}</p>
     {% if lastError != blank %}<p class="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ lastError }}</p>{% endif %}
     {% endif %}
   </div>
@@ -418,13 +431,13 @@
   <div class="overflow-x-auto w-full border-t border-gray-100">
     <table class="w-full min-w-[560px] text-left">
       <thead class="bg-gray-50 border-b border-gray-200"><tr>
-        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
-        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Stored value</th>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.col_field" | t: "Field" }}</th>
+        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.edit.stored_value" | t: "Stored value" }}</th>
       </tr></thead>
       <tbody class="divide-y divide-gray-100">
         {% for value in lastValues %}
         <tr>
-          <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{{ value.field }}</td>
+          <td class="px-6 py-3 text-sm text-gray-700 font-mono text-xs">{% if value.fieldKey != blank %}{{ value.fieldKey | t: value.field | replace: "{name}", value.fieldParam }}{% else %}{{ value.field }}{% endif %}{% if value.language != blank %} <span class="text-gray-400">({{ value.language }})</span>{% endif %}</td>
           <td class="px-6 py-3 text-sm text-gray-700 whitespace-pre-wrap break-all">{{ value.value }}</td>
         </tr>
         {% endfor %}

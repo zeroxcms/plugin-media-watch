@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTenantCache } from '@lionrockjs/worker-cms-plugin';
 import worker from '../src/index';
 import { lectFromEditorForm } from '../src/admin';
-import { watchFromPage } from '../src/watch';
+import { EXTRACT_KINDS, MAPPING_SOURCES, STEP_ACTIONS, TRANSFORMS, watchFromPage } from '../src/watch';
+import { flashParts } from '../src/i18n';
 import MANIFEST from '../src/manifest.json';
 
 const CMS_URL = 'https://cms.test';
@@ -689,5 +690,157 @@ describe('preview and run', () => {
 
     const data = await response.json() as Record<string, any>;
     expect(data.unsaved).toBe(false);
+  });
+});
+
+// ── Translations ──────────────────────────────────────────────────────────────
+//
+// Every visible string is a key plus its English fallback, so a missing key is
+// invisible — the UI just stays English in every locale. These tests are what
+// makes that drift loud: the keys the templates and the Worker actually use are
+// compared against the shipped catalogs, in both directions.
+
+const LOCALES = ['en', 'zh-hant', 'zh-hans'];
+const I18N_PREFIX = 'plugins.media-watch';
+
+function flatten(value: unknown, prefix = '', out: Record<string, string> = {}): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (typeof child === 'string') out[path] = child;
+    else flatten(child, path, out);
+  }
+  return out;
+}
+
+async function catalog(locale: string): Promise<Record<string, string>> {
+  const response = await plugin.fetch(get(`/__plugin/views/locales/${locale}.json`), env());
+  expect(response.status, locale).toBe(200);
+  return flatten(await response.json());
+}
+
+/** Keys the Liquid templates ask for, as `"key" | t: "English"` pairs. */
+async function templateKeys(): Promise<Map<string, string>> {
+  const pairs = new Map<string, string>();
+  for (const file of ['watches', 'watch-new', 'watch-edit', 'watch-delete', 'error']) {
+    const response = await plugin.fetch(get(`/__plugin/views/sections/${file}.liquid`), env());
+    const source = await response.text();
+    const pattern = /"(plugins\.media-watch\.[a-z0-9_.-]+)"\s*\|\s*t:\s*"((?:[^"\\]|\\.)*)"/g;
+    for (const match of source.matchAll(pattern)) pairs.set(match[1], match[2].replace(/\\"/g, '"'));
+  }
+  return pairs;
+}
+
+describe('translations', () => {
+  it('opts in, so the CMS fetches the catalogs at all', () => {
+    // Without the manifest flag the client never asks for /locales/*.json and
+    // every string silently stays English.
+    expect(MANIFEST.i18n).toBe(true);
+  });
+
+  it('serves the catalogs on both view paths', async () => {
+    for (const locale of LOCALES) {
+      expect((await plugin.fetch(get(`/__plugin/views/locales/${locale}.json`), env())).status).toBe(200);
+      // The browser asks through the admin proxy — the path the client renderer
+      // builds from viewBasePath.
+      const proxied = await plugin.fetch(
+        get(`/__plugin/admin/views/locales/${locale}.json`, { 'x-plugin-secret': SECRET }),
+        env(),
+      );
+      expect(proxied.status, locale).toBe(200);
+    }
+  });
+
+  it('namespaces every key under the plugin id', async () => {
+    for (const locale of LOCALES) {
+      for (const key of Object.keys(await catalog(locale))) {
+        // The core catalog is merged OVER the plugin's, so an un-namespaced key
+        // would be silently overridden by the CMS's own.
+        expect(key.startsWith(`${I18N_PREFIX}.`), `${locale}: ${key}`).toBe(true);
+      }
+    }
+  });
+
+  it('translates every key in every locale', async () => {
+    const english = await catalog('en');
+    expect(Object.keys(english).length).toBeGreaterThan(100);
+    for (const locale of LOCALES.filter((code) => code !== 'en')) {
+      const translated = await catalog(locale);
+      expect(Object.keys(translated).sort(), locale).toEqual(Object.keys(english).sort());
+      for (const [key, value] of Object.entries(translated)) {
+        expect(value.trim(), `${locale}: ${key}`).not.toBe('');
+      }
+    }
+  });
+
+  it('keeps every placeholder the English has', async () => {
+    // `{count}` and friends are interpolated by the view; a translation that
+    // drops one renders the placeholder-less sentence with the number missing.
+    const english = await catalog('en');
+    for (const locale of LOCALES.filter((code) => code !== 'en')) {
+      const translated = await catalog(locale);
+      for (const [key, value] of Object.entries(english)) {
+        const wanted = (value.match(/\{[a-z]+\}/g) ?? []).sort();
+        const got = (translated[key].match(/\{[a-z]+\}/g) ?? []).sort();
+        expect(got, `${locale}: ${key}`).toEqual(wanted);
+      }
+    }
+  });
+
+  it('has a catalog entry for every key the templates ask for', async () => {
+    const english = await catalog('en');
+    for (const [key, fallback] of await templateKeys()) {
+      expect(english, key).toHaveProperty(key);
+      // The catalog's English and the template's fallback are the same string,
+      // so translators and readers never see two different wordings.
+      expect(english[key], key).toBe(fallback);
+    }
+  });
+
+  it('has a catalog entry for every key the Worker builds', async () => {
+    const english = await catalog('en');
+    const built = [
+      ...STEP_ACTIONS.map((action) => `${I18N_PREFIX}.step_action.${action}`),
+      ...EXTRACT_KINDS.map((kind) => `${I18N_PREFIX}.extract.${kind}`),
+      ...TRANSFORMS.map((transform) => `${I18N_PREFIX}.transform.${transform}`),
+      ...MAPPING_SOURCES.map((source) => `${I18N_PREFIX}.mapping_source.${source}`),
+      `${I18N_PREFIX}.fetch_mode.http`,
+      `${I18N_PREFIX}.fetch_mode.browser`,
+      `${I18N_PREFIX}.common.pause`,
+      `${I18N_PREFIX}.common.resume`,
+      ...['changed', 'unchanged', 'error', 'skipped', 'preview'].map((status) => `${I18N_PREFIX}.run_status.${status}`),
+      ...['no_url', 'no_page_type', 'half_filled_mapping', 'no_mappings', 'half_bound_target']
+        .map((reason) => `${I18N_PREFIX}.blocked.${reason}`),
+      ...['created', 'paused', 'resumed', 'deleted'].map((flash) => `${I18N_PREFIX}.flash.${flash}`),
+    ];
+    for (const key of built) expect(english, key).toHaveProperty(key);
+  });
+
+  it('keys the labels the editor builds, alongside their English', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === '/__cms/content-meta') {
+        return Response.json({ page_types: ['article'], languages: ['en'], default_language: 'en', path_specs: {} });
+      }
+      return Response.json({ pages: [], total: 0 });
+    });
+    const response = await plugin.fetch(editRequest(editContext()), env());
+    const data = await response.json() as Record<string, any>;
+    const english = await catalog('en');
+
+    expect(data.steps[0].actions[0].labelKey).toBe(`${I18N_PREFIX}.step_action.goto`);
+    expect(data.steps[0].actions[0].label).toBe(english[`${I18N_PREFIX}.step_action.goto`]);
+    expect(data.mappings[0].sources[0].labelKey).toBe(`${I18N_PREFIX}.mapping_source.dom`);
+    expect(data.mappings[0].multiples[0].labelKey).toBe(`${I18N_PREFIX}.matches.one`);
+    expect(data.statusLabelKey).toBe(`${I18N_PREFIX}.common.pause`);
+  });
+
+  it('sends a plugin flash as a key, and passes a host flash through', async () => {
+    expect(flashParts(`${I18N_PREFIX}.flash.paused`)).toEqual({
+      key: `${I18N_PREFIX}.flash.paused`,
+      message: 'Watch paused.',
+    });
+    // The CMS's own post-save flash is not ours to translate.
+    expect(flashParts('Page updated successfully')).toEqual({ key: '', message: 'Page updated successfully' });
   });
 });

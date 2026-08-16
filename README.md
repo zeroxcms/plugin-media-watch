@@ -268,6 +268,34 @@ one tick is picked up on the next, because "due" is derived from the watch's own
 `last_checked_at` and never from a queue. 5 minutes is therefore the finest
 interval any watch can have.
 
+## Languages
+
+The admin UI is translated: the manifest sets `i18n: true`, and the catalogs
+live in `views/locales/<locale>.json` (`en`, `zh-hant`, `zh-hans`). The CMS
+fetches them for the signed-in editor's interface language and merges its own
+catalog on top, so every key is namespaced `plugins.media-watch.*` — and an
+administrator can override any string at **Settings → Languages →
+Translations** without touching this plugin.
+
+Templates ask for a string with the host's `t` filter and always pass the
+English as the fallback:
+
+```liquid
+{{ "plugins.media-watch.common.save" | t: "Save" }}
+```
+
+so a locale that has not been translated yet reads correctly instead of showing
+a raw key. Strings this Worker builds rather than the template — a step's
+label, a run outcome, a flash message — travel as a key *and* its English, and
+the template applies the filter: `{{ step.labelKey | t: step.label }}`. Adding
+one means adding it to all three catalogs; the test suite fails on a key that
+exists in one and not another, on a missing `{count}`-style placeholder, and on
+a template key with no catalog entry.
+
+Two things stay English: the browser tab title (the CMS's layout renders a
+plugin's title without the filter) and technical values shown as data — a
+field's blueprint path, a selector, the per-field match counts in a preview.
+
 ## Setup
 
 ```bash

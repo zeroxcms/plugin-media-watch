@@ -430,8 +430,20 @@ export function isDue(watch: Watch, now = Date.now()): boolean {
 
 /** Why a watch cannot run yet, for the admin to see. Empty when it is ready. */
 export function readiness(watch: Watch): string {
-  if (!watch.url) return 'No link to monitor yet.';
-  if (!watch.targetPageType) return 'No page type selected.';
+  return readinessReason(watch).message;
+}
+
+/**
+ * Why a watch is not being checked, as a translation key plus its English.
+ *
+ * The key is what the admin UI renders (through the host's `t` filter); the
+ * English travels with it as the fallback, and is what the run record and the
+ * sweep's log line say.
+ */
+export function readinessReason(watch: Watch): { key: string; message: string } {
+  const reason = (key: string, message: string) => ({ key: `plugins.media-watch.blocked.${key}`, message });
+  if (!watch.url) return reason('no_url', 'No link to monitor yet.');
+  if (!watch.targetPageType) return reason('no_page_type', 'No page type selected.');
   // A half-filled row is a mistake worth naming, and naming it comes first: it
   // is the likely reason there are no usable rows, and "No fields mapped yet"
   // would be baffling to someone looking at a row they just typed a selector
@@ -439,11 +451,11 @@ export function readiness(watch: Watch): string {
   const halfFilled = watch.mappings.filter(
     (mapping) => (mapping.selector === '') !== (mapping.field === ''),
   );
-  if (halfFilled.length) return 'Every field mapping needs both a selector and a target field.';
-  if (activeMappings(watch).length === 0) return 'No fields mapped yet.';
+  if (halfFilled.length) return reason('half_filled_mapping', 'Every field mapping needs both a selector and a target field.');
+  if (activeMappings(watch).length === 0) return reason('no_mappings', 'No fields mapped yet.');
   const halfBound = watch.targets.filter((target) => target.pageId <= 0);
-  if (halfBound.length && activeTargets(watch).length === 0) return 'Every mapped page row needs a page.';
-  return '';
+  if (halfBound.length && activeTargets(watch).length === 0) return reason('half_bound_target', 'Every mapped page row needs a page.');
+  return { key: '', message: '' };
 }
 
 // ── Coercion ──────────────────────────────────────────────────────────────────

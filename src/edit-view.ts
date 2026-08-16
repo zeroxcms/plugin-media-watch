@@ -39,7 +39,7 @@ import {
   type CmsPage,
   type ContentMeta,
 } from './cms';
-import { fieldLabel, selectableFields } from './fields';
+import { fieldLabel, fieldLabelParts, selectableFields } from './fields';
 import type { WatchAdminAccess } from './permissions';
 import type { RunResult } from './run';
 import {
@@ -49,15 +49,18 @@ import {
   MIN_INTERVAL_MINUTES,
   STEP_ACTIONS,
   TRANSFORMS,
-  readiness,
+  readinessReason,
   watchFromPage,
   type LanguageValues,
   type StepAction,
+  type ExtractKind,
+  type Transform,
   type Watch,
   type WatchMapping,
   type WatchStep,
 } from './watch';
 import { adminView } from '@lionrockjs/worker-cms-plugin';
+import { I18N, flashParts } from './i18n';
 
 /** Editor context the CMS POSTs to /__plugin/edit (host plugins/edit-view.ts). */
 export interface EditViewContext {
@@ -87,7 +90,13 @@ export interface EditViewContext {
 /** How many existing pages the index→page picker offers. */
 const PAGE_CHOICES = 200;
 
-/** What each step action actually uses, so the editor can label its inputs. */
+/**
+ * What each step action actually uses, so the editor can label its inputs.
+ *
+ * Every label travels as a key AND its English text: the client's `t` filter
+ * looks the key up in the catalog and falls back to the English, so a locale
+ * that has not been translated yet reads correctly rather than showing a key.
+ */
 const STEP_HINTS: Record<StepAction, { label: string; selector: boolean; value: string; timeoutLabel: string }> = {
   goto: { label: 'Go to URL', selector: false, value: 'URL', timeoutLabel: 'Timeout (ms)' },
   wait: { label: 'Wait', selector: false, value: '', timeoutLabel: 'Wait (ms)' },
@@ -97,6 +106,26 @@ const STEP_HINTS: Record<StepAction, { label: string; selector: boolean; value: 
   select: { label: 'Select option', selector: true, value: 'Option value', timeoutLabel: 'Timeout (ms)' },
   scroll: { label: 'Scroll to bottom (infinite scroll)', selector: false, value: 'Max scrolls (blank = 10)', timeoutLabel: 'Pause each (ms)' },
   press: { label: 'Press key', selector: false, value: 'Key (e.g. Enter)', timeoutLabel: 'Timeout (ms)' },
+};
+
+/** English for the extraction kinds and transforms, shown as option labels. */
+const EXTRACT_LABELS: Record<ExtractKind, string> = {
+  text: 'text', html: 'html', attr: 'attribute', count: 'count',
+};
+const TRANSFORM_LABELS: Record<Transform, string> = {
+  none: 'none', lower: 'lowercase', upper: 'UPPERCASE', number: 'number', strip_tags: 'strip tags',
+};
+
+/** Milliseconds label per step action — the timeout means different things. */
+const STEP_TIMEOUT_KEYS: Record<StepAction, string> = {
+  goto: 'timeout', wait: 'wait', wait_for_selector: 'timeout', click: 'timeout',
+  type: 'timeout', select: 'timeout', scroll: 'pause_each', press: 'timeout',
+};
+
+/** Value-column label per step action, for the ones that use it. */
+const STEP_VALUE_KEYS: Record<StepAction, string> = {
+  goto: 'url', wait: '', wait_for_selector: '', click: '',
+  type: 'text', select: 'option_value', scroll: 'max_scrolls', press: 'key',
 };
 
 /**
@@ -202,10 +231,12 @@ export function editorData(input: EditorViewInput): Record<string, unknown> {
   const fields = selectableFields(meta.fields[watch.targetPageType] ?? []);
   const knownPaths = new Set(fields.map((field) => field.path));
   const mappings = watch.mappings.length ? watch.mappings : [];
-  const blocked = readiness(watch);
+  const blocked = readinessReason(watch);
 
+  const flash = flashParts(input.flash ?? '');
   return {
-    flash: input.flash ?? '',
+    flash: flash.message,
+    flashKey: flash.key,
     errors: input.errors ?? [],
     unsaved: input.unsaved === true,
     canEdit: access.canEdit,
@@ -241,13 +272,15 @@ export function editorData(input: EditorViewInput): Record<string, unknown> {
     paused: watch.status === 'paused',
     nextStatus: watch.status === 'paused' ? 'active' : 'paused',
     statusLabel: watch.status === 'paused' ? 'Resume' : 'Pause',
+    statusLabelKey: watch.status === 'paused' ? `${I18N}.common.resume` : `${I18N}.common.pause`,
     isBrowser: watch.fetchMode === 'browser',
     userAgent: watch.userAgent,
     interval: watch.intervalMinutes,
     minInterval: MIN_INTERVAL_MINUTES,
     autoPublish: watch.autoPublish,
     targetParentId: watch.targetParentId || '',
-    blocked,
+    blocked: blocked.message,
+    blockedKey: blocked.key,
 
     targetPageType: watch.targetPageType,
     pageTypes: meta.pageTypes
@@ -265,6 +298,7 @@ export function editorData(input: EditorViewInput): Record<string, unknown> {
     addMappingAction: 'item-add:mapping',
 
     lastStatus: watch.lastStatus,
+    lastStatusKey: runStatusKey(watch.lastStatus),
     statusTone: statusTone(watch.lastStatus),
     lastChecked: watch.lastCheckedAt,
     lastChanged: watch.lastChangedAt,
@@ -303,7 +337,9 @@ function flattenStored(stored: LanguageValues): Array<Record<string, unknown>> {
   for (const language of languages) {
     for (const [field, value] of Object.entries(stored[language])) {
       rows.push({
-        field: single ? fieldLabel(field) : `${fieldLabel(field)} (${language})`,
+        ...labelParts(field),
+        // A watch with one language does not grow a column that never varies.
+        language: single ? '' : language,
         value: truncate(value, 400),
       });
     }
@@ -359,15 +395,18 @@ function stepRow(step: WatchStep, index: number): Record<string, unknown> {
     actions: STEP_ACTIONS.map((action) => ({
       value: action,
       label: STEP_HINTS[action].label,
+      labelKey: `${I18N}.step_action.${action}`,
       selected: action === step.action,
     })),
     selector: step.selector,
     usesSelector: hint.selector,
     value: step.value,
     valueLabel: hint.value,
+    valueLabelKey: STEP_VALUE_KEYS[step.action] ? `${I18N}.step_value.${STEP_VALUE_KEYS[step.action]}` : '',
     usesValue: hint.value !== '',
     timeout: step.timeout,
     timeoutLabel: hint.timeoutLabel,
+    timeoutLabelKey: `${I18N}.step_timing.${STEP_TIMEOUT_KEYS[step.action]}`,
     deleteAction: `item-delete:step|${index}`,
   };
 }
@@ -386,37 +425,50 @@ function mappingRow(
     sources: MAPPING_SOURCES.map((source) => ({
       value: source,
       label: source === 'json' ? 'JSON (API)' : 'HTML (CSS)',
+      labelKey: `${I18N}.mapping_source.${source}`,
       selected: source === mapping.source,
     })),
     from: mapping.from,
-    extracts: EXTRACT_KINDS.map((kind) => ({ value: kind, selected: kind === mapping.extract })),
+    extracts: EXTRACT_KINDS.map((kind) => ({
+      value: kind,
+      label: EXTRACT_LABELS[kind],
+      labelKey: `${I18N}.extract.${kind}`,
+      selected: kind === mapping.extract,
+    })),
     usesAttribute: mapping.extract === 'attr',
     attribute: mapping.attribute,
     fields: fields.map((field) => ({
       value: field.path,
-      label: fieldLabel(field.path),
+      ...labelParts(field.path),
       selected: field.path === mapping.field,
     })),
     field: mapping.field,
     // A mapping can outlive the page type it was written against; saying so is
     // more useful than silently dropping the row's value at run time.
     fieldMissing: mapping.field !== '' && !knownPaths.has(mapping.field),
-    // A one-line précis of the collapsed options, so a row reads at a glance.
-    optionsSummary: [
-      mapping.extract === 'attr' && mapping.attribute ? `attr ${mapping.attribute}` : mapping.extract,
-      mapping.multiple ? 'all matches' : `match ${mapping.index}`,
-      mapping.transform === 'none' ? '' : mapping.transform,
-    ].filter(Boolean).join(' · '),
+    // A one-line précis of the collapsed options, assembled by the view so each
+    // piece can be translated: "attribute href · all matches · lowercase".
+    summaryExtract: mapping.extract === 'attr' && mapping.attribute
+      ? `${EXTRACT_LABELS.attr} ${mapping.attribute}`
+      : EXTRACT_LABELS[mapping.extract],
+    summaryExtractKey: mapping.extract === 'attr' && mapping.attribute ? '' : `${I18N}.extract.${mapping.extract}`,
+    summaryAttribute: mapping.extract === 'attr' ? mapping.attribute : '',
+    summaryMatches: mapping.multiple ? 'all matches' : `match ${mapping.index}`,
+    summaryMatchesKey: mapping.multiple ? `${I18N}.summary.all_matches` : `${I18N}.summary.match_index`,
+    summaryTransform: mapping.transform === 'none' ? '' : TRANSFORM_LABELS[mapping.transform],
+    summaryTransformKey: mapping.transform === 'none' ? '' : `${I18N}.transform.${mapping.transform}`,
     matchIndex: mapping.index,
     multiples: [
-      { value: '', label: 'One match', selected: !mapping.multiple },
-      { value: '1', label: 'All matches', selected: mapping.multiple },
+      { value: '', label: 'One match', labelKey: `${I18N}.matches.one`, selected: !mapping.multiple },
+      { value: '1', label: 'All matches', labelKey: `${I18N}.matches.all`, selected: mapping.multiple },
     ],
     // A real newline cannot be typed into a single-line input, so it is shown
     // — and stored — as the escape the editor types.
     separator: mapping.separator === '\n' ? '\\n' : mapping.separator,
     transformOptions: TRANSFORMS.map((transform) => ({
       value: transform,
+      label: TRANSFORM_LABELS[transform],
+      labelKey: `${I18N}.transform.${transform}`,
       selected: transform === mapping.transform,
     })),
     deleteAction: `item-delete:mapping|${index}`,
@@ -426,8 +478,17 @@ function mappingRow(
 function runPanel(run: RunResult): Record<string, unknown> {
   return {
     status: run.status,
+    statusKey: runStatusKey(run.status),
     tone: statusTone(run.status),
+    // The message travels as a key plus the English it was built from, and the
+    // two numbers the plural forms need — the view interpolates them, because
+    // word order around a count is not the same in every language.
     message: run.message,
+    messageKey: run.messageKey,
+    count: run.messageCount,
+    created: run.messageCreated,
+    publishNote: run.publishNote,
+    publishNoteKey: run.publishNoteKey,
     error: run.error,
     preview: run.status === 'preview',
     published: run.published,
@@ -450,7 +511,7 @@ function runPanel(run: RunResult): Record<string, unknown> {
         index: target.index,
         pageId: target.pageId,
         values: Object.entries(target.values).map(([field, value]) => ({
-          field: fieldLabel(field),
+          ...labelParts(field),
           matches: target.matches[field] ?? 0,
           empty: value === '',
           value: truncate(value, 400),
@@ -464,6 +525,21 @@ function runPanel(run: RunResult): Record<string, unknown> {
       })),
     })),
   };
+}
+
+/**
+ * A field's display label for a view: the English, its key, and the parameter
+ * the message interpolates. Named `field*` so one Liquid snippet reads them
+ * the same way wherever a field is listed.
+ */
+function labelParts(path: string): { field: string; fieldKey: string; fieldParam: string } {
+  const parts = fieldLabelParts(path);
+  return { field: parts.label, fieldKey: parts.key, fieldParam: parts.param };
+}
+
+/** A run status word — `changed`, `error`, … — as a translation key. */
+export function runStatusKey(status: string): string {
+  return status ? `${I18N}.run_status.${status}` : '';
 }
 
 /** Maps a run status onto the badge colours the host stylesheet already emits. */

@@ -1,22 +1,22 @@
 <div class="flex items-center justify-between gap-4 mb-4">
   <div>
     <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ cancelHref }}">{{ name }}</a>
-    <h1 class="text-2xl font-bold text-gray-900">Delete watch</h1>
+    <h1 class="text-2xl font-bold text-gray-900">{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}</h1>
   </div>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-  <p class="text-sm text-gray-700">Delete <strong>{{ name }}</strong>?</p>
+  <p class="text-sm text-gray-700">{{ "plugins.media-watch.delete.confirm" | t: "Delete {name}?" | replace: "{name}", name }}</p>
   <p class="mt-1 text-sm text-gray-500 break-all">{{ url }}</p>
   <p class="mt-3 text-sm text-gray-500">
-    The link stops being monitored.
-    {% if targetPageHref != blank %}The page it produced is <a class="text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">kept</a> — delete that separately if you want it gone.{% else %}No page was produced by it.{% endif %}
+    {{ "plugins.media-watch.delete.stops_monitoring" | t: "The link stops being monitored." }}
+    {% if targetPageHref != blank %}{{ "plugins.media-watch.delete.page_kept_prefix" | t: "The page it produced is" }} <a class="text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">{{ "plugins.media-watch.delete.page_kept_link" | t: "kept" }}</a> {{ "plugins.media-watch.delete.page_kept_suffix" | t: "— delete that separately if you want it gone." }}{% else %}{{ "plugins.media-watch.delete.no_page" | t: "No page was produced by it." }}{% endif %}
   </p>
 
   <div class="flex items-center gap-2 mt-4">
-    <form method="post" action="{{ action }}" data-confirm="Delete this watch?">
-      <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 cursor-pointer" type="submit">Delete watch</button>
+    <form method="post" action="{{ action }}" data-confirm="{{ "plugins.media-watch.delete.data_confirm" | t: "Delete this watch?" }}">
+      <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 cursor-pointer" type="submit">{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}</button>
     </form>
-    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ cancelHref }}">Cancel</a>
+    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ cancelHref }}">{{ "plugins.media-watch.common.cancel" | t: "Cancel" }}</a>
   </div>
 </div>

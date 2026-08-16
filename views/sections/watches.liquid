@@ -1,23 +1,23 @@
 <div class="flex items-center justify-between gap-4 mb-4">
   <div>
-    <h1 class="text-2xl font-bold text-gray-900">Media watch</h1>
-    <p class="mt-1 text-sm text-gray-500">Monitor a web link and keep a draft page in step with it.</p>
+    <h1 class="text-2xl font-bold text-gray-900">{{ "plugins.media-watch.nav.watches" | t: "Media watch" }}</h1>
+    <p class="mt-1 text-sm text-gray-500">{{ "plugins.media-watch.list.intro" | t: "Monitor a web link and keep a draft page in step with it." }}</p>
   </div>
   {% if newWatchHref != blank %}<a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700"
-     title="New watch" aria-label="New watch" href="{{ newWatchHref }}">
+     title="{{ "plugins.media-watch.new.title" | t: "New watch" }}" aria-label="{{ "plugins.media-watch.new.title" | t: "New watch" }}" href="{{ newWatchHref }}">
     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg>
-    <span class="hidden lg:inline">New watch</span>
+    <span class="hidden lg:inline">{{ "plugins.media-watch.new.title" | t: "New watch" }}</span>
   </a>{% endif %}
 </div>
-{% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{{ flash }}</p>{% endif %}
+{% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{% if flashKey != blank %}{{ flashKey | t: flash }}{% else %}{{ flash }}{% endif %}</p>{% endif %}
 
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto">
   <table class="w-full min-w-[720px] text-left relative">
     <thead class="bg-gray-50 border-b border-gray-200"><tr>
-      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Watch</th>
-      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Target</th>
-      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Every</th>
-      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Last check</th>
+      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.list.col_watch" | t: "Watch" }}</th>
+      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.list.col_target" | t: "Target" }}</th>
+      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.list.col_every" | t: "Every" }}</th>
+      <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">{{ "plugins.media-watch.list.col_last_check" | t: "Last check" }}</th>
       <th class="px-6 py-3"></th>
     </tr></thead>
     <tbody class="divide-y divide-gray-100">
@@ -25,38 +25,38 @@
         <tr>
           <td class="px-6 py-3 text-sm text-gray-700">
             <a class="text-indigo-600 font-medium hover:text-indigo-800" href="{{ watch.editHref }}">{{ watch.name }}</a>
-            {% if watch.paused %}<span class="ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">Paused</span>{% endif %}
+            {% if watch.paused %}<span class="ml-2 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ "plugins.media-watch.edit.paused" | t: "Paused" }}</span>{% endif %}
             <div class="text-xs text-gray-400 break-all">{{ watch.url }}</div>
           </td>
           <td class="px-6 py-3 text-sm text-gray-500">
             <span class="font-mono text-xs">{{ watch.targetPageType }}</span>
-            <div class="text-xs text-gray-400">{{ watch.fetchMode }}{% if watch.autoPublish %} · auto-publish{% endif %}</div>
+            <div class="text-xs text-gray-400">{{ watch.fetchModeKey | t: watch.fetchMode }}{% if watch.autoPublish %} · {{ "plugins.media-watch.list.auto_publish" | t: "auto-publish" }}{% endif %}</div>
           </td>
-          <td class="px-6 py-3 text-sm text-gray-500">{{ watch.interval }}</td>
+          <td class="px-6 py-3 text-sm text-gray-500">{{ "plugins.media-watch.list.minutes" | t: "{count} min" | replace: "{count}", watch.intervalMinutes }}</td>
           <td class="px-6 py-3 text-sm text-gray-500">
-            {% if watch.lastChecked != blank %}{{ watch.lastChecked | l10n_date }}{% else %}<span class="text-gray-400">never</span>{% endif %}
+            {% if watch.lastChecked != blank %}{{ watch.lastChecked | l10n_date }}{% else %}<span class="text-gray-400">{{ "plugins.media-watch.list.never" | t: "never" }}</span>{% endif %}
             {% if watch.lastStatus != blank %}
-              {% if watch.statusTone == 'green' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ watch.lastStatus }}</span>
-              {% elsif watch.statusTone == 'red' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ watch.lastStatus }}</span>
-              {% elsif watch.statusTone == 'yellow' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">{{ watch.lastStatus }}</span>
-              {% else %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ watch.lastStatus }}</span>{% endif %}
+              {% if watch.statusTone == 'green' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-800">{{ watch.lastStatusKey | t: watch.lastStatus }}</span>
+              {% elsif watch.statusTone == 'red' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800">{{ watch.lastStatusKey | t: watch.lastStatus }}</span>
+              {% elsif watch.statusTone == 'yellow' %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 text-yellow-800">{{ watch.lastStatusKey | t: watch.lastStatus }}</span>
+              {% else %}<span class="ml-1 inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700">{{ watch.lastStatusKey | t: watch.lastStatus }}</span>{% endif %}
             {% endif %}
-            <div class="text-xs text-gray-400">{{ watch.changeCount }} change{% unless watch.changeCount == 1 %}s{% endunless %}</div>
+            <div class="text-xs text-gray-400">{% if watch.changeCount == 1 %}{{ "plugins.media-watch.list.change_one" | t: "1 change" }}{% else %}{{ "plugins.media-watch.list.change_many" | t: "{count} changes" | replace: "{count}", watch.changeCount }}{% endif %}</div>
           </td>
           <td class="px-6 py-3 text-right whitespace-nowrap">
             <div class="inline-flex items-center gap-3">
               {% if watch.runAction != blank %}
               <form method="post" action="{{ watch.runAction }}">
-                <button class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" title="Check this link now">Run</button>
+                <button class="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" title="{{ "plugins.media-watch.list.run_title" | t: "Check this link now" }}">{{ "plugins.media-watch.common.run" | t: "Run" }}</button>
               </form>
               {% endif %}
-              <a class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800" title="Edit watch" aria-label="Edit watch" href="{{ watch.editHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#pencil-square"></use></svg></a>
-              {% if watch.deleteHref != blank %}<a class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700" title="Delete watch" aria-label="Delete watch" href="{{ watch.deleteHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg></a>{% endif %}
+              <a class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-indigo-600 hover:bg-indigo-50 hover:text-indigo-800" title="{{ "plugins.media-watch.list.edit_title" | t: "Edit watch" }}" aria-label="{{ "plugins.media-watch.list.edit_title" | t: "Edit watch" }}" href="{{ watch.editHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#pencil-square"></use></svg></a>
+              {% if watch.deleteHref != blank %}<a class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700" title="{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}" aria-label="{{ "plugins.media-watch.delete.title" | t: "Delete watch" }}" href="{{ watch.deleteHref }}"><svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg></a>{% endif %}
             </div>
           </td>
         </tr>
       {% else %}
-        <tr><td colspan="5" class="px-6 py-10 text-center text-sm text-gray-400">No watches yet.</td></tr>
+        <tr><td colspan="5" class="px-6 py-10 text-center text-sm text-gray-400">{{ "plugins.media-watch.list.empty" | t: "No watches yet." }}</td></tr>
       {% endfor %}
     </tbody>
   </table>

@@ -18,7 +18,7 @@ import {
   activeMappings,
   activeTargets,
   runLect,
-  readiness,
+  readinessReason,
   watchSources,
   type LanguageValues,
   type Watch,
@@ -69,10 +69,25 @@ export interface LanguageRun {
   error: string;
 }
 
+/** Translation-key prefix for the outcome messages below. */
+const MESSAGE_PREFIX = 'plugins.media-watch.run';
+
 export interface RunResult {
   status: RunStatus;
-  /** Human-readable outcome, shown in the admin and stored on the watch. */
+  /** Human-readable outcome, shown in the admin and logged by the sweep. */
   message: string;
+  /**
+   * The same outcome as a translation key, so the admin can render it in the
+   * signed-in editor's language. `message` is its English fallback, and the two
+   * counts below are interpolated by the view rather than by this file — the
+   * word order around a count differs by language.
+   */
+  messageKey: string;
+  messageCount: number;
+  messageCreated: number;
+  /** Auto-publish outcome, appended after the message. Blank when not published. */
+  publishNote: string;
+  publishNoteKey: string;
   error: string;
   /** One entry per language source, default language first. */
   languages: LanguageRun[];
@@ -113,9 +128,9 @@ export async function runWatch(
   options: RunOptions = {},
 ): Promise<RunResult> {
   const startedAt = new Date().toISOString();
-  const blocked = readiness(watch);
-  if (blocked) {
-    return finish(cms, watch, blank({ status: 'skipped', message: blocked }), startedAt, options);
+  const blocked = readinessReason(watch);
+  if (blocked.message) {
+    return finish(cms, watch, blank({ status: 'skipped', message: blocked.message, messageKey: blocked.key }), startedAt, options);
   }
 
   // Unfinished rows are skipped rather than run: an empty selector matches
@@ -250,6 +265,11 @@ export async function runWatch(
     writtenPageIds: [],
     status: 'unchanged',
     message: '',
+    messageKey: '',
+    messageCount: 0,
+    messageCreated: 0,
+    publishNote: '',
+    publishNoteKey: '',
     error: '',
     languages,
     values: primary.values,
@@ -269,11 +289,14 @@ export async function runWatch(
       ...base,
       status: 'error',
       message: 'Fetch failed.',
+      messageKey: `${MESSAGE_PREFIX}.fetch_failed`,
       error: failures.map((entry) => `${entry.language}: ${entry.error}`).join('; '),
     }, startedAt, options);
   }
 
   if (options.dryRun) {
+    // A preview's message is the per-field match counts — data, not prose, so
+    // it carries no key of its own.
     return { ...base, status: 'preview', message: describePreview(languages) };
   }
 
@@ -287,6 +310,7 @@ export async function runWatch(
       ...base,
       status: 'error',
       message: 'No content matched.',
+      messageKey: `${MESSAGE_PREFIX}.no_content`,
       error: 'Every selector matched nothing — the page layout may have changed, or it may need browser mode.',
     }, startedAt, options);
   }
@@ -294,7 +318,12 @@ export async function runWatch(
   const hash = await hashValues(valuesByLanguage);
   const targetExists = activeTargets(watch).length > 0 || watch.targetPageId > 0;
   if (!options.force && targetExists && hash === watch.lastHash) {
-    return finish(cms, watch, { ...base, status: 'unchanged', message: 'No change.' }, startedAt, { ...options, hash });
+    return finish(cms, watch, {
+      ...base,
+      status: 'unchanged',
+      message: 'No change.',
+      messageKey: `${MESSAGE_PREFIX}.no_change`,
+    }, startedAt, { ...options, hash });
   }
 
   try {
@@ -329,6 +358,11 @@ export async function runWatch(
       message: written.length === 1
         ? (created ? 'Draft page created.' : 'Draft page updated.')
         : `${written.length} pages updated${created ? ` (${created} created)` : ''}.`,
+      messageKey: written.length === 1
+        ? (created ? `${MESSAGE_PREFIX}.page_created` : `${MESSAGE_PREFIX}.page_updated`)
+        : (created ? `${MESSAGE_PREFIX}.pages_updated_created` : `${MESSAGE_PREFIX}.pages_updated`),
+      messageCount: written.length,
+      messageCreated: created,
       targetPageId: written[0] ?? 0,
       targetPageCreated: created > 0,
       writtenPageIds: written,
@@ -338,9 +372,15 @@ export async function runWatch(
       const { published, errors } = await cms.publish(written);
       result.published = published.length === written.length;
       result.publishError = result.published ? '' : errors.join('; ') || 'publish refused';
-      result.message = result.published
-        ? `${result.message} Published.`
-        : `${result.message} Publish failed: ${result.publishError}`;
+      result.publishNote = result.published
+        ? 'Published.'
+        : `Publish failed: ${result.publishError}`;
+      result.publishNoteKey = result.published
+        ? `${MESSAGE_PREFIX}.published`
+        : `${MESSAGE_PREFIX}.publish_failed`;
+      // The stored/logged sentence keeps both halves; the admin renders them as
+      // two translated pieces instead.
+      result.message = `${result.message} ${result.publishNote}`;
     }
 
     return finish(cms, watch, result, startedAt, { ...options, hash, values: valuesByLanguage });
@@ -352,6 +392,7 @@ export async function runWatch(
       ...base,
       status: 'error',
       message: 'Could not update the draft page.',
+      messageKey: `${MESSAGE_PREFIX}.write_failed`,
       error: message,
     }, startedAt, options);
   }
@@ -484,6 +525,11 @@ async function finish(
 
 function blank(overrides: Partial<RunResult> & { status: RunStatus; message: string }): RunResult {
   return {
+    messageKey: '',
+    messageCount: 0,
+    messageCreated: 0,
+    publishNote: '',
+    publishNoteKey: '',
     error: '',
     languages: [],
     writtenPageIds: [],

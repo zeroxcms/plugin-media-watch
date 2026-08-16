@@ -32,7 +32,8 @@ import {
   WATCH_PAGE_TYPE,
   type CmsPage,
 } from './cms';
-import { editorData, statusTone, targetCandidates } from './edit-view';
+import { editorData, runStatusKey, statusTone, targetCandidates } from './edit-view';
+import { I18N, flashParts } from './i18n';
 import { forbidden, type WatchAdminAccess } from './permissions';
 import { runWatch, type RunEnv, type RunResult } from './run';
 import {
@@ -107,7 +108,8 @@ async function watchesList(
   const watches = pages.map((page) => watchFromPage(page));
 
   return adminView(views, 'Media watch', 'watches', {
-    flash: url.searchParams.get('flash') ?? '',
+    flash: flashParts(url.searchParams.get('flash') ?? '').message,
+    flashKey: flashParts(url.searchParams.get('flash') ?? '').key,
     canEdit: access.canEdit,
     canRun: access.canRun,
     newWatchHref: access.canEdit ? `${ADMIN_BASE}/watches/new` : '',
@@ -117,11 +119,13 @@ async function watchesList(
       url: watch.url,
       paused: watch.status === 'paused',
       fetchMode: watch.fetchMode === 'browser' ? 'Browser' : 'HTTP',
+      fetchModeKey: `${I18N}.fetch_mode.${watch.fetchMode}`,
       targetPageType: watch.targetPageType,
       autoPublish: watch.autoPublish,
-      interval: `${watch.intervalMinutes} min`,
+      intervalMinutes: watch.intervalMinutes,
       lastChecked: watch.lastCheckedAt,
       lastStatus: watch.lastStatus,
+      lastStatusKey: runStatusKey(watch.lastStatus),
       statusTone: statusTone(watch.lastStatus),
       changeCount: watch.changeCount,
       editHref: pageEditHref(watch.id),
@@ -181,7 +185,7 @@ async function createWatch(request: Request, cms: CmsClient): Promise<Response> 
     }),
   });
 
-  return redirect(withFlash(pageEditHref(page.id), 'Watch created — add the fields to capture.'));
+  return redirect(withFlash(pageEditHref(page.id), `${I18N}.flash.created`));
 }
 
 // ── Editor (run results) ──────────────────────────────────────────────────────
@@ -349,7 +353,7 @@ async function toggleStatus(request: Request, cms: CmsClient, watchId: number): 
   await cms.update(watchId, { lect: { status } });
   return redirect(withFlash(
     pageEditHref(watchId),
-    status === 'paused' ? 'Watch paused.' : 'Watch resumed.',
+    status === 'paused' ? `${I18N}.flash.paused` : `${I18N}.flash.resumed`,
   ));
 }
 
@@ -375,16 +379,24 @@ async function deleteWatch(cms: CmsClient, watchId: number): Promise<Response> {
   // Only the watch goes. The page it produced is ordinary content by now — an
   // editor may have written on top of it, and it may well be published.
   await cms.remove(watchId);
-  return redirect(withFlash(`${ADMIN_BASE}/watches`, 'Watch deleted. The page it produced was kept.'));
+  return redirect(withFlash(`${ADMIN_BASE}/watches`, `${I18N}.flash.deleted`));
 }
 
 // ── Shared ────────────────────────────────────────────────────────────────────
 
 export function cmsUnavailableView(views: Fetcher, error: unknown, jsonOnly: boolean): Promise<Response> {
   const notConfigured = error instanceof CmsNotConfiguredError;
+  const reason = cmsErrorMessage(error);
   return adminView(views, 'Media watch', 'error', {
     heading: notConfigured ? 'Cannot reach the CMS' : 'The CMS refused the request',
-    message: cmsErrorMessage(error),
+    headingKey: notConfigured ? `${I18N}.error.unreachable` : `${I18N}.error.refused`,
+    message: reason.message,
+    messageKey: reason.key,
+    // Interpolated by the view: what the CMS actually replied, which is never
+    // translated because it is the host's own status and error code.
+    status: reason.status,
+    code: reason.code,
+    detail: reason.detail,
     showConfig: notConfigured,
   }, jsonOnly);
 }
@@ -396,28 +408,54 @@ export function cmsUnavailableView(views: Fetcher, error: unknown, jsonOnly: boo
  * attaching that advice to every error sends people to re-approve types that
  * were never the problem.
  */
-function cmsErrorMessage(error: unknown): string {
+function cmsErrorMessage(error: unknown): CmsErrorReason {
   if (error instanceof CmsNotConfiguredError) {
-    return 'This plugin Worker has no CMS connection configured.';
+    return reason('not_configured', 'This plugin Worker has no CMS connection configured.');
   }
   if (!(error instanceof CmsApiError)) {
-    return `Could not reach the CMS: ${error instanceof Error ? error.message : String(error)}`;
+    return {
+      ...reason('unreachable_detail', 'Could not reach the CMS: {detail}'),
+      detail: error instanceof Error ? error.message : String(error),
+    };
   }
 
-  const reply = `The CMS replied ${error.status} ${error.code}.`;
+  const replied = `The CMS replied ${error.status} ${error.code}.`;
+  const parts = { status: String(error.status), code: error.code };
   if (error.status === 403 || error.code === 'forbidden_page_type') {
-    return `${reply} Media Watch needs read and write approval for the page types it targets — check Plugins → Media Watch → Page types.`;
+    return {
+      ...reason('forbidden', `${replied} Media Watch needs read and write approval for the page types it targets — check Plugins → Media Watch → Page types.`),
+      ...parts,
+    };
   }
   if (error.code === 'limit_exceeded') {
-    return `${reply} A configured limit has been reached, so nothing was saved. Remove some watches, or ask an administrator to raise the limit under Plugins → Limits.`;
+    return {
+      ...reason('limit_exceeded', `${replied} A configured limit has been reached, so nothing was saved. Remove some watches, or ask an administrator to raise the limit under Plugins → Limits.`),
+      ...parts,
+    };
   }
   if (error.code === 'version_conflict') {
-    return `${reply} The page changed while this was being saved. Reload and try again — and if this happens on every save, the host CMS needs the plugin-API update fix (its row-count check treats a written update as a conflict).`;
+    return {
+      ...reason('version_conflict', `${replied} The page changed while this was being saved. Reload and try again — and if this happens on every save, the host CMS needs the plugin-API update fix (its row-count check treats a written update as a conflict).`),
+      ...parts,
+    };
   }
   if (error.status === 404) {
-    return `${reply} The page this refers to no longer exists.`;
+    return { ...reason('not_found', `${replied} The page this refers to no longer exists.`), ...parts };
   }
-  return reply;
+  return { ...reason('replied', replied), ...parts };
+}
+
+/** What went wrong, as a translation key plus the English and its parameters. */
+interface CmsErrorReason {
+  key: string;
+  message: string;
+  status: string;
+  code: string;
+  detail: string;
+}
+
+function reason(key: string, message: string): CmsErrorReason {
+  return { key: `${I18N}.error.${key}`, message, status: '', code: '', detail: '' };
 }
 
 function notFound(views: Fetcher, jsonOnly: boolean): Promise<Response> {

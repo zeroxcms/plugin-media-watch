@@ -1,9 +1,9 @@
 {
   "id": "media-watch",
   "name": "Media Watch",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "trustLevel": "trusted-ui",
-  "i18n": false,
+  "i18n": true,
   "autoTenant": true,
   "assets": [
     {

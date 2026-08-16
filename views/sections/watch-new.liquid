@@ -1,57 +1,57 @@
 <div class="flex items-center justify-between gap-4 mb-4">
   <div>
-    <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ cancelHref }}">Media watch</a>
-    <h1 class="text-2xl font-bold text-gray-900">New watch</h1>
-    <p class="mt-1 text-sm text-gray-500">Point it at a link and pick the page type it should fill in. Fields and steps come next.</p>
+    <a class="inline-block text-xs text-gray-500 mb-1 hover:text-indigo-700" href="{{ cancelHref }}">{{ "plugins.media-watch.nav.watches" | t: "Media watch" }}</a>
+    <h1 class="text-2xl font-bold text-gray-900">{{ "plugins.media-watch.new.title" | t: "New watch" }}</h1>
+    <p class="mt-1 text-sm text-gray-500">{{ "plugins.media-watch.new.intro" | t: "Point it at a link and pick the page type it should fill in. Fields and steps come next." }}</p>
   </div>
 </div>
 
 <form method="post" action="{{ action }}">
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-4">
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor</label>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">{{ "plugins.media-watch.edit.link_to_monitor" | t: "Link to monitor" }}</label>
       <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="url" type="url" required placeholder="https://example.com/news">
-      <p class="mt-1 text-xs text-gray-500">The starting point. A watch that needs several steps to reach its content adds them in the editor.</p>
+      <p class="mt-1 text-xs text-gray-500">{{ "plugins.media-watch.new.url_hint" | t: "The starting point. A watch that needs several steps to reach its content adds them in the editor." }}</p>
     </div>
 
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-name">Name</label>
-      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-name" name="name" type="text" placeholder="Defaults to the link">
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-name">{{ "plugins.media-watch.new.name" | t: "Name" }}</label>
+      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-name" name="name" type="text" placeholder="{{ "plugins.media-watch.new.name_placeholder" | t: "Defaults to the link" }}">
     </div>
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">Page type to fill</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">{{ "plugins.media-watch.edit.page_type_to_fill" | t: "Page type to fill" }}</label>
         <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-page-type" name="target_page_type" required>
-          <option value="">Choose a page type…</option>
+          <option value="">{{ "plugins.media-watch.edit.choose_page_type" | t: "Choose a page type…" }}</option>
           {% for pageType in pageTypes %}<option value="{{ pageType }}">{{ pageType }}</option>{% endfor %}
         </select>
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">How to fetch</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">{{ "plugins.media-watch.edit.how_to_fetch" | t: "How to fetch" }}</label>
         <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="fetch_mode">
-          <option value="http">HTTP — plain request</option>
-          <option value="browser">Browser — runs JavaScript</option>
+          <option value="http">{{ "plugins.media-watch.edit.fetch_http" | t: "HTTP — plain request" }}</option>
+          <option value="browser">{{ "plugins.media-watch.edit.fetch_browser" | t: "Browser — runs JavaScript" }}</option>
         </select>
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">Check every (minutes)</label>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">{{ "plugins.media-watch.edit.check_every" | t: "Check every (minutes)" }}</label>
         <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-interval" name="interval" type="number" min="5" step="5" value="{{ defaultInterval }}">
       </div>
     </div>
 
     <label class="flex items-center gap-2 text-sm text-gray-700">
       <input type="checkbox" name="auto_publish" value="1" class="rounded border-gray-300">
-      Publish the draft automatically whenever the link changes
+      {{ "plugins.media-watch.edit.auto_publish" | t: "Publish the draft automatically whenever the link changes" }}
     </label>
 
     {% if pageTypes == empty %}
-    <p class="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">No page types are available yet. A CMS administrator has to approve read and write access for this plugin under Plugins → Media Watch → Page types.</p>
+    <p class="rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">{{ "plugins.media-watch.new.no_page_types" | t: "No page types are available yet. A CMS administrator has to approve read and write access for this plugin under Plugins → Media Watch → Page types." }}</p>
     {% endif %}
   </div>
 
   <div class="flex items-center gap-2 mt-4">
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit">Create watch</button>
-    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ cancelHref }}">Cancel</a>
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit">{{ "plugins.media-watch.new.create" | t: "Create watch" }}</button>
+    <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ cancelHref }}">{{ "plugins.media-watch.common.cancel" | t: "Cancel" }}</a>
   </div>
 </form>

@@ -9,6 +9,7 @@
 // ============================================================
 
 import type { FieldSpec } from './cms';
+import { I18N } from './i18n';
 import { PAGE_COLUMN_FIELDS } from './cms';
 import type { LanguageValues } from './watch';
 
@@ -25,10 +26,23 @@ export function selectableFields(specs: FieldSpec[]): FieldSpec[] {
 }
 
 export function fieldLabel(path: string): string {
-  if (path === '$name') return 'Page name';
-  if (path === '$slug') return 'Page slug (URL)';
-  if (path.startsWith('_pointers.')) return `${path.slice('_pointers.'.length)} (reference)`;
-  return path;
+  return fieldLabelParts(path).label;
+}
+
+/**
+ * A field's label as a translation key, its English, and the parameter the
+ * message interpolates. A blueprint path is its own label — `title` is what the
+ * page type calls the field, not a word to translate — so it carries no key and
+ * the view renders it verbatim.
+ */
+export function fieldLabelParts(path: string): { label: string; key: string; param: string } {
+  if (path === '$name') return { label: 'Page name', key: `${I18N}.field.name`, param: '' };
+  if (path === '$slug') return { label: 'Page slug (URL)', key: `${I18N}.field.slug`, param: '' };
+  if (path.startsWith('_pointers.')) {
+    const name = path.slice('_pointers.'.length);
+    return { label: `${name} (reference)`, key: `${I18N}.field.reference`, param: name };
+  }
+  return { label: path, key: '', param: '' };
 }
 
 /**
