@@ -170,8 +170,19 @@ export interface Watch {
 
 // ── Reading ───────────────────────────────────────────────────────────────────
 
-export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
+/**
+ * @param options.keepBlankRows keeps rows `realItems` would drop. The editor
+ *   needs them: the host's `item-add` appends a row of blueprint defaults —
+ *   every field blank — so filtering here would make "Add step" look like it
+ *   did nothing. Everything that *runs* a watch keeps the filter.
+ */
+export function watchFromPage(
+  page: CmsPage,
+  defaultLanguage = 'en',
+  options: { keepBlankRows?: boolean } = {},
+): Watch {
   const lect = page.lect ?? {};
+  const rows = options.keepBlankRows ? (entries: Array<Record<string, unknown>>) => entries : realItems;
   return {
     id: page.id,
     // The blueprint carries a localized `name` for translated display, but the
@@ -181,17 +192,17 @@ export function watchFromPage(page: CmsPage, defaultLanguage = 'en'): Watch {
     status: attr(lect, 'status') === 'paused' ? 'paused' : 'active',
     url: attr(lect, 'url').trim(),
     fetchMode: attr(lect, 'fetch_mode') === 'browser' ? 'browser' : 'http',
-    sources: realItems(items(lect, 'source')).map(sourceFromItem),
+    sources: rows(items(lect, 'source')).map(sourceFromItem),
     intervalMinutes: intervalFrom(attr(lect, 'interval')),
     userAgent: attr(lect, 'user_agent').trim(),
     targetPageType: attr(lect, 'target_page_type').trim(),
     targetPageId: positiveInt(attr(lect, 'target_page_id')),
     targetParentId: positiveInt(attr(lect, 'target_parent_id')),
     autoPublish: isTrue(attr(lect, 'auto_publish')),
-    targets: realItems(items(lect, 'target')).map(targetFromItem),
+    targets: rows(items(lect, 'target')).map(targetFromItem),
     notes: localized(lect, 'notes', defaultLanguage),
-    steps: realItems(items(lect, 'step')).map(stepFromItem),
-    mappings: realItems(items(lect, 'mapping')).map(mappingFromItem),
+    steps: rows(items(lect, 'step')).map(stepFromItem),
+    mappings: rows(items(lect, 'mapping')).map(mappingFromItem),
     lastCheckedAt: attr(lect, 'last_checked_at'),
     lastChangedAt: attr(lect, 'last_changed_at'),
     lastStatus: attr(lect, 'last_status'),
@@ -264,9 +275,21 @@ function mappingFromItem(row: Record<string, unknown>): WatchMapping {
     field: String(row.field ?? '').trim(),
     index: indexFrom(row.index),
     multiple: isTrue(String(row.multiple ?? '')),
-    separator: typeof row.separator === 'string' && row.separator !== '' ? row.separator : '\n',
+    separator: separatorFrom(row.separator),
     transform: TRANSFORMS.includes(transform) ? transform : 'none',
   };
+}
+
+/**
+ * A newline cannot be typed into a single-line input, so the editor shows — and
+ * the CMS save handler stores — the two-character escape `\n`. Watches written
+ * before the editor moved onto the host's save handler hold a real newline, and
+ * blank has always meant the default. All three read as one newline.
+ */
+function separatorFrom(value: unknown): string {
+  const raw = typeof value === 'string' ? value : '';
+  if (raw === '' || raw === '\\n') return '\n';
+  return raw;
 }
 
 // ── Writing ───────────────────────────────────────────────────────────────────

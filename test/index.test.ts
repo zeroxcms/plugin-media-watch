@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTenantCache } from '@lionrockjs/worker-cms-plugin';
 import worker from '../src/index';
+import { lectFromEditorForm } from '../src/admin';
+import { watchFromPage } from '../src/watch';
 import MANIFEST from '../src/manifest.json';
 
 const CMS_URL = 'https://cms.test';
@@ -272,5 +274,420 @@ describe('admin routing', () => {
     const body = await response.json() as { message: string };
     expect(body.message).toContain('403');
     expect(body.message).toContain('approval');
+  });
+});
+
+// ── The CMS's own page editor ─────────────────────────────────────────────────
+//
+// The manifest claims `media_watch` in `editViews`, so /admin/pages/:id/edit is
+// the watch editor: the host POSTs the editor context here and the form posts
+// back to the host's save handler. The field NAMES are the whole contract with
+// that handler — a name that drifts is a value that silently vanishes on save —
+// so they are asserted here on both halves: the data the view builds, and the
+// template that turns it into input names.
+
+const WATCH_LECT = {
+  status: 'active',
+  url: 'https://example.com/news',
+  fetch_mode: 'browser',
+  interval: '60',
+  target_page_type: 'article',
+  auto_publish: '1',
+  notes: { en: 'Checked hourly.' },
+  step: [{ action: 'click', selector: '.more', value: '', timeout: '5000' }],
+  mapping: [{ selector: 'h1', source: 'dom', from: '', extract: 'text', attribute: '', field: 'title', index: '0', multiple: '', separator: '\\n', transform: 'none' }],
+  source: [{ language: 'zh-hant', url: 'https://example.com/zh/news' }],
+  target: [{ index: '0', page_id: '77' }],
+};
+
+function editContext(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    mode: 'edit',
+    action: '/admin/pages/301',
+    backHref: '/admin/pages',
+    language: 'en',
+    pageType: 'media_watch',
+    page: {
+      id: 301,
+      name: 'Newsroom',
+      slug: 'newsroom',
+      pageType: 'media_watch',
+      weight: 3,
+      start: null,
+      end: null,
+      timezone: 'Asia/Hong_Kong',
+      editors: '4,9',
+      lect: JSON.stringify(WATCH_LECT),
+    },
+    versions: [],
+    ...overrides,
+  };
+}
+
+function editRequest(context: Record<string, unknown>): Request {
+  return new Request('https://plugin.test/__plugin/edit', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-plugin-secret': SECRET,
+      'x-cms-user': JSON.stringify({ id: '1', role: 'admin' }),
+    },
+    body: JSON.stringify(context),
+  });
+}
+
+async function viewSource(path: string): Promise<string> {
+  const response = await plugin.fetch(get(`/__plugin/views${path}`), env());
+  return response.text();
+}
+
+describe('page editor (editViews)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL): Promise<Response> => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === '/__cms/content-meta') {
+        return Response.json({
+          page_types: ['article', 'media_watch'],
+          languages: ['en', 'zh-hant'],
+          default_language: 'en',
+          path_specs: { article: [{ path: 'title', kind: 'localized' }] },
+        });
+      }
+      if (url.pathname === '/__cms/pages') {
+        return Response.json({
+          pages: [{
+            id: 77, uuid: 'u', page_type: 'article', name: 'Story', slug: 'story', weight: 0,
+            start: null, end: null, timezone: null, page_id: null, created_at: '', updated_at: '', lect: {},
+          }],
+          total: 1,
+        });
+      }
+      return Response.json({});
+    });
+  });
+
+  it('claims the media_watch page type, so the CMS hands it the editor', () => {
+    expect(MANIFEST.editViews).toEqual(['media_watch']);
+  });
+
+  it('is secret-authenticated like every other host call', async () => {
+    const request = new Request('https://plugin.test/__plugin/edit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(editContext()),
+    });
+    expect((await plugin.fetch(request, env())).status).toBe(403);
+  });
+
+  it('renders the watch as a client view posting to the CMS save handler', async () => {
+    const response = await plugin.fetch(editRequest(editContext()), env());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-cms-view-path')).toBe('/templates/watch-edit.json');
+    const data = await response.json() as Record<string, any>;
+
+    // The CMS's own update route — the plugin writes no definition itself.
+    expect(data.action).toBe('/admin/pages/301');
+    expect(data.url).toBe('https://example.com/news');
+    expect(data.isBrowser).toBe(true);
+    expect(data.autoPublish).toBe(true);
+    expect(data.notes).toBe('Checked hourly.');
+    expect(data.language).toBe('en');
+  });
+
+  it('carries back every page column the save handler would otherwise clear', async () => {
+    const { data } = await editorData();
+    expect(data.slug).toBe('newsroom');
+    expect(data.weight).toBe(3);
+    expect(data.timezone).toBe('Asia/Hong_Kong');
+    expect(data.editors).toBe('4,9');
+    expect(data.pageType).toBe('media_watch');
+
+    const template = await viewSource('/sections/watch-edit.liquid');
+    for (const column of ['page_type', 'slug', 'weight', 'start', 'end', 'timezone', 'editors', 'return_to']) {
+      expect(template, column).toContain(`name="${column}"`);
+    }
+  });
+
+  it('names every definition field the way the CMS save handler parses it', async () => {
+    const { data } = await editorData();
+
+    expect(data.steps[0].prefix).toBe('.step[0]');
+    expect(data.mappings[0].prefix).toBe('.mapping[0]');
+    expect(data.sources[0].prefix).toBe('.source[0]');
+    expect(data.targets[0].prefix).toBe('.target[0]');
+
+    const template = await viewSource('/sections/watch-edit.liquid');
+    for (const name of [
+      'name="@url"', 'name="@fetch_mode"', 'name="@interval"', 'name="@user_agent"',
+      'name="@target_page_type"', 'name="@target_parent_id"', 'name="@auto_publish"',
+      'name=".notes|{{ language }}"',
+      'name="{{ step.prefix }}@action"', 'name="{{ step.prefix }}@selector"',
+      'name="{{ step.prefix }}@value"', 'name="{{ step.prefix }}@timeout"',
+      'name="{{ mapping.prefix }}@selector"', 'name="{{ mapping.prefix }}@field"',
+      'name="{{ mapping.prefix }}@extract"', 'name="{{ mapping.prefix }}@transform"',
+      'name="{{ source.prefix }}@language"', 'name="{{ target.prefix }}@page_id"',
+    ]) {
+      expect(template, name).toContain(name);
+    }
+  });
+
+  it('adds and removes rows through the host save handler, with no client JS', async () => {
+    const { data } = await editorData();
+    expect(data.addStepAction).toBe('item-add:step');
+    expect(data.steps[0].deleteAction).toBe('item-delete:step|0');
+    expect(data.addMappingAction).toBe('item-add:mapping');
+    expect(data.mappings[0].deleteAction).toBe('item-delete:mapping|0');
+    expect(data.addSourceAction).toBe('item-add:source');
+    expect(data.sources[0].deleteAction).toBe('item-delete:source|0');
+    expect(data.addTargetAction).toBe('item-add:target');
+    expect(data.targets[0].deleteAction).toBe('item-delete:target|0');
+
+    const template = await viewSource('/sections/watch-edit.liquid');
+    expect(template).toContain('name="action" value="update"');
+    expect(template).toContain('name="action" value="{{ addStepAction }}"');
+    expect(template).toContain('name="action" value="{{ step.deleteAction }}"');
+  });
+
+  it('keeps a row the host just added, blank as the blueprint leaves it', async () => {
+    // `item-add` appends blueprint defaults — every field ''. The runtime drops
+    // rows like that; the editor must not, or "Add step" looks like a no-op.
+    const lect = { ...WATCH_LECT, step: [{ action: '', selector: '', value: '', timeout: '' }] };
+    const { data } = await editorData({ lect: JSON.stringify(lect) });
+    expect(data.steps).toHaveLength(1);
+    expect(data.steps[0].prefix).toBe('.step[0]');
+  });
+
+  it('renders the co-authoring presence bar the host wires up', async () => {
+    const { data } = await editorData();
+    // Presence is host-owned context, not something the plugin forges.
+    expect(data.cmsEditPresence).toBeUndefined();
+
+    const template = await viewSource('/sections/watch-edit.liquid');
+    expect(template).toContain('{% if cmsEditPresence.pageId != blank %}');
+    expect(template).toContain('id="presence-bar"');
+    expect(template).toContain('data-page-id="{{ cmsEditPresence.pageId }}"');
+    expect(template).toContain('id="presence-avatars"');
+    expect(template).toContain('id="sync-indicator"');
+  });
+
+  it('declines another plugin\'s page type, so the CMS keeps its own editor', async () => {
+    const response = await plugin.fetch(editRequest(editContext({ pageType: 'article' })), env());
+    expect(response.status).toBe(404);
+  });
+
+  it('declines the create screen, which the plugin asks for its own way', async () => {
+    const response = await plugin.fetch(editRequest(editContext({ mode: 'new' })), env());
+    expect(response.status).toBe(404);
+  });
+
+  it('declines rather than erroring when the CMS refuses the plugin', async () => {
+    // A 404 sends the host to its built-in editor; an error screen would leave
+    // the page uneditable.
+    vi.stubGlobal('fetch', async () => Response.json({ error: 'forbidden_page_type' }, { status: 403 }));
+    const response = await plugin.fetch(editRequest(editContext()), env());
+    expect(response.status).toBe(404);
+  });
+
+  it('sends the old plugin editor URL to the page\'s own editor', async () => {
+    const response = await plugin.fetch(get('/__plugin/admin/watches/301', {
+      'x-plugin-secret': SECRET,
+      'x-cms-user': JSON.stringify({ id: '1', role: 'admin' }),
+    }), env());
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/admin/pages/301/edit');
+  });
+
+  async function editorData(page: Record<string, unknown> = {}): Promise<{ data: Record<string, any> }> {
+    const context = editContext();
+    const response = await plugin.fetch(
+      editRequest({ ...context, page: { ...(context.page as object), ...page } }),
+      env(),
+    );
+    expect(response.status).toBe(200);
+    return { data: await response.json() as Record<string, any> };
+  }
+});
+
+// ── Preview and Run read the same form the CMS saves ──────────────────────────
+
+describe('editor form, read back for a run', () => {
+  /** The names the editor posts, exactly as the CMS save handler parses them. */
+  function editorForm(overrides: Record<string, string> = {}): FormData {
+    const form = new FormData();
+    const fields: Record<string, string> = {
+      name: 'Newsroom',
+      slug: 'newsroom',
+      '@url': 'https://example.com/news',
+      '@fetch_mode': 'http',
+      '@interval': '30',
+      '@target_page_type': 'article',
+      '.notes|en': 'Checked twice an hour.',
+      '.step[0]@action': 'click',
+      '.step[0]@selector': '.more',
+      '.step[0]@value': '',
+      '.step[0]@timeout': '2000',
+      '.mapping[0]@selector': 'h1',
+      '.mapping[0]@source': 'dom',
+      '.mapping[0]@from': '',
+      '.mapping[0]@extract': 'text',
+      '.mapping[0]@attribute': '',
+      '.mapping[0]@field': 'title',
+      '.mapping[0]@index': '0',
+      '.mapping[0]@multiple': '',
+      '.mapping[0]@separator': '\\n',
+      '.mapping[0]@transform': 'none',
+      '.source[0]@language': 'zh-hant',
+      '.source[0]@url': 'https://example.com/zh/news',
+      '.target[0]@index': '2',
+      '.target[0]@page_id': '77',
+      ...overrides,
+    };
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    return form;
+  }
+
+  function watchFrom(form: FormData) {
+    return watchFromPage({
+      id: 301, uuid: 'u', page_type: 'media_watch', name: 'Newsroom', slug: 'newsroom', weight: 0,
+      start: null, end: null, timezone: null, page_id: null, created_at: '', updated_at: '',
+      lect: { run_count: '4', ...lectFromEditorForm(form) },
+    }, 'en');
+  }
+
+  it('reads the posted definition the same way the saved one is read', () => {
+    const watch = watchFrom(editorForm());
+
+    expect(watch.url).toBe('https://example.com/news');
+    expect(watch.intervalMinutes).toBe(30);
+    expect(watch.targetPageType).toBe('article');
+    expect(watch.notes).toBe('Checked twice an hour.');
+    expect(watch.steps).toEqual([{ action: 'click', selector: '.more', value: '', timeout: 2000 }]);
+    expect(watch.mappings[0].selector).toBe('h1');
+    expect(watch.mappings[0].field).toBe('title');
+    // A newline cannot be typed into a single-line input, so it travels — and
+    // is stored by the CMS — as the escape the editor shows.
+    expect(watch.mappings[0].separator).toBe('\n');
+    expect(watch.sources).toEqual([{ language: 'zh-hant', url: 'https://example.com/zh/news' }]);
+    expect(watch.targets).toEqual([{ index: 2, pageId: 77 }]);
+    // Bookkeeping the form never carries survives, because the posted fields
+    // are an overlay on the stored lect rather than a replacement for it.
+    expect(watch.runCount).toBe(4);
+  });
+
+  it('lets a cleared checkbox turn auto-publish off', () => {
+    // An unticked checkbox posts nothing, and a key the handler never receives
+    // keeps its stored value — so the editor pairs it with a hidden empty
+    // field of the same name, and the later entry wins for both readers.
+    const off = editorForm();
+    off.append('@auto_publish', '');
+    expect(watchFrom(off).autoPublish).toBe(false);
+
+    const on = editorForm();
+    on.append('@auto_publish', '');
+    on.append('@auto_publish', '1');
+    expect(watchFrom(on).autoPublish).toBe(true);
+  });
+
+  it('ignores names outside the grammar', () => {
+    const form = editorForm({ 'not-a-field': 'x' });
+    form.append('action', 'update');
+    expect(lectFromEditorForm(form)).not.toHaveProperty('not-a-field');
+    expect(lectFromEditorForm(form)).not.toHaveProperty('action');
+  });
+});
+
+describe('preview and run', () => {
+  let calls: Array<{ method: string; path: string; body: any }> = [];
+
+  const WATCH_PAGE = {
+    id: 301, uuid: 'u', page_type: 'media_watch', name: 'Newsroom', slug: 'newsroom', weight: 0,
+    start: null, end: null, timezone: null, page_id: null, created_at: '', updated_at: '',
+    lect: {
+      url: 'https://example.com/old', fetch_mode: 'http', interval: '60',
+      target_page_type: 'article', run_count: '4',
+      mapping: [{ selector: '.old', source: 'dom', extract: 'text', field: 'title', index: '0', transform: 'none' }],
+    },
+  };
+
+  beforeEach(() => {
+    calls = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const url = new URL(request.url);
+      const body = request.method === 'GET' ? null : await request.clone().json().catch(() => null);
+      calls.push({ method: request.method, path: url.pathname, body });
+
+      if (url.pathname === '/__cms/content-meta') {
+        return Response.json({
+          page_types: ['article', 'media_watch'], languages: ['en'], default_language: 'en',
+          path_specs: { article: [{ path: 'title', kind: 'localized' }] },
+        });
+      }
+      if (url.pathname === '/__cms/pages/301') return Response.json({ page: WATCH_PAGE });
+      if (url.pathname === '/__cms/pages') return Response.json({ pages: [], total: 0, page: WATCH_PAGE });
+      if (url.origin === 'https://example.com') {
+        return new Response('<html><body><h1>Fresh headline</h1></body></html>', {
+          headers: { 'content-type': 'text/html' },
+        });
+      }
+      return Response.json({});
+    });
+  });
+
+  function runRequest(sub: 'run' | 'preview'): Request {
+    const form = new URLSearchParams({
+      name: 'Newsroom',
+      '@url': 'https://example.com/news',
+      '@fetch_mode': 'http',
+      '@interval': '30',
+      '@target_page_type': 'article',
+      '.mapping[0]@selector': 'h1',
+      '.mapping[0]@source': 'dom',
+      '.mapping[0]@extract': 'text',
+      '.mapping[0]@field': 'title',
+      '.mapping[0]@index': '0',
+      '.mapping[0]@transform': 'none',
+    });
+    return new Request(`https://plugin.test/__plugin/admin/watches/301/${sub}`, {
+      method: 'POST',
+      headers: {
+        'x-plugin-secret': SECRET,
+        'x-cms-user': JSON.stringify({ id: '1', role: 'admin' }),
+      },
+      body: form,
+    });
+  }
+
+  it('previews the values on screen without saving them', async () => {
+    const response = await plugin.fetch(runRequest('preview'), env());
+    expect(response.status).toBe(200);
+
+    // Nothing was written: a preview answers "what would this capture?".
+    expect(calls.filter((call) => call.method === 'PUT')).toEqual([]);
+    // It fetched what the editor is showing, not the stored link.
+    expect(calls.some((call) => call.path === '/news')).toBe(true);
+
+    const data = await response.json() as Record<string, any>;
+    // The unsaved definition stays on screen, and the editor says it is unsaved.
+    expect(data.url).toBe('https://example.com/news');
+    expect(data.unsaved).toBe(true);
+    expect(data.run.preview).toBe(true);
+  });
+
+  it('saves the definition it ran, so the sweep keeps using it', async () => {
+    const response = await plugin.fetch(runRequest('run'), env());
+    expect(response.status).toBe(200);
+
+    // The definition is written before the run — the run's own bookkeeping
+    // write (counters, last status) follows it.
+    const writes = calls.filter((call) => call.method === 'PUT' && call.path === '/__cms/pages/301');
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes[0].body.lect.url).toBe('https://example.com/news');
+    expect(writes[0].body.lect.interval).toBe('30');
+    expect(writes[0].body.lect.mapping[0].selector).toBe('h1');
+
+    const data = await response.json() as Record<string, any>;
+    expect(data.unsaved).toBe(false);
   });
 });

@@ -26,6 +26,9 @@ export const PLUGIN_ID = 'media-watch';
 /** Page type of a watch definition. Owned by this plugin's blueprint. */
 export const WATCH_PAGE_TYPE = 'media_watch';
 
+/** Where the host proxies this plugin's own admin screens. */
+export const ADMIN_BASE = `/admin/plugins/${PLUGIN_ID}`;
+
 export {
   CmsApiError,
   CmsNotConfiguredError,

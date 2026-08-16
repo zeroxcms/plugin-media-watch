@@ -16,6 +16,7 @@
 
 import { CmsApiError, CmsClient, CmsNotConfiguredError, WATCH_PAGE_TYPE } from './cms';
 import { cmsUnavailableView, handleWatchAdmin, type AdminEnv } from './admin';
+import { handleWatchEditView } from './edit-view';
 import { actingUserId, forbidden, watchAdminAccessForRequest } from './permissions';
 import { runWatch } from './run';
 import { isDue, watchFromPage } from './watch';
@@ -88,7 +89,9 @@ export default {
       return serveViewAsset(baseEnv.VIEWS, path);
     }
 
-    if (!path.startsWith('/__plugin/admin')) {
+    // The CMS's page editor for `media_watch` pages (manifest `editViews`), and
+    // the admin screens the host proxies. Both are secret-authenticated.
+    if (!path.startsWith('/__plugin/admin') && path !== '/__plugin/edit') {
       return new Response('not found', { status: 404 });
     }
 
@@ -99,6 +102,22 @@ export default {
     const tenant = await requireTenant(request, baseEnv);
     if (tenant instanceof Response) return tenant;
     const env = tenantClientEnv(baseEnv, tenant) as PluginEnv;
+
+    if (path === '/__plugin/edit') {
+      if (request.method !== 'POST') return new Response('not found', { status: 404 });
+      try {
+        return await handleWatchEditView(request, new CmsClient(env), env.VIEWS, watchAdminAccessForRequest(request));
+      } catch (error) {
+        if (error instanceof CmsNotConfiguredError || error instanceof CmsApiError) {
+          // Declining sends the host to its built-in blueprint editor, which
+          // still edits the page — better than an error screen the editor
+          // cannot get past.
+          console.log(`[media-watch] edit view declined: ${describe(error)}`);
+          return new Response('not found', { status: 404 });
+        }
+        throw error;
+      }
+    }
 
     const rest = path.slice('/__plugin/admin'.length).replace(/^\/+/, '');
     const segments = rest ? rest.split('/').filter(Boolean) : [];

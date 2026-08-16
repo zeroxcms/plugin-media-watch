@@ -14,7 +14,13 @@ fragments under the host admin chrome, and `scheduled()` runs the polling sweep.
 
 ## The editor, end to end
 
-`/admin/plugins/media-watch/watches`
+`/admin/plugins/media-watch/watches` lists the watches; **a watch is edited at
+its own page URL**, `/admin/pages/<id>/edit`, like any other CMS page. The
+manifest claims `media_watch` in `editViews`, so the CMS hands that screen to
+this plugin: the editor below is what it renders, and its form posts to the
+CMS's own save handler, which keeps versioning, auto-publish, page hooks and
+the co-authoring presence bar exactly as they are for every other page type.
+(`/admin/plugins/media-watch/watches/<id>` redirects there.)
 
 1. **Source** — the link to monitor, how to fetch it, how often to check, an
    optional user agent, and optionally **a link per language**.
@@ -29,8 +35,11 @@ fragments under the host admin chrome, and `scheduled()` runs the polling sweep.
    what it matched, and which field of the target page type it goes into. The
    field dropdown is built from the page type you chose, so it lists exactly the
    fields that page type has.
-6. **Save & preview** fetches and reports what each selector matched without
-   writing anything. **Save & run now** does a real run.
+6. **Preview** fetches with the values on screen and reports what each selector
+   matched, without writing anything — neither the watch nor the target page.
+   The values stay on screen, unsaved, until you press **Save**. **Save & run
+   now** does a real run, and stores the definition it ran so the sweep goes on
+   using it.
 
 Because the field list depends on the target page type, **save after changing
 the page type** and the Field column repopulates.

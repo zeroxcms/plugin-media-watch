@@ -16,6 +16,17 @@
     </div>
   </div>
   <div class="flex shrink-0 items-center gap-2">
+    {% if cmsEditPresence.pageId != blank %}
+    <div id="presence-bar"
+         class="flex items-center gap-1.5 shrink-0"
+         data-page-id="{{ cmsEditPresence.pageId }}"
+         data-user-id="{{ cmsEditPresence.currentUserId }}"
+         data-user-avatar="{{ cmsEditPresence.userAvatar }}">
+      <div id="presence-avatars" class="flex items-center gap-1"></div>
+      <div id="sync-indicator" title=""
+           style="width:8px;height:8px;border-radius:50%;background:#9ca3af;flex-shrink:0;transition:background .4s,opacity .4s;display:none"></div>
+    </div>
+    {% endif %}
     {% if statusAction != blank %}
     <form method="post" action="{{ statusAction }}">
       <input type="hidden" name="status" value="{{ nextStatus }}">
@@ -27,7 +38,9 @@
 </div>
 
 {% if flash != blank %}<p class="mb-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">{{ flash }}</p>{% endif %}
-{% if blocked != blank %}<p class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">{{ blocked }} This watch is not being checked yet.</p>{% endif %}
+{% if unsaved %}<p class="mb-4 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">This preview used the values below, which are <strong>not saved yet</strong>. Press Save to keep them.</p>{% endif %}
+{% for error in errors %}<p class="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{{ error }}</p>{% endfor %}
+{% if blocked != blank %}<p class="mb-4 rounded-lg border border-gray-200 bg-yellow-100 px-4 py-3 text-sm text-yellow-800">{{ blocked }} This watch is not being checked yet.</p>{% endif %}
 
 {% if run %}
 <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
@@ -53,11 +66,11 @@
       </div>
     </div>
     {% if language.error != blank %}
-    <p class="mx-6 mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ language.error }}</p>
+    <p class="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ language.error }}</p>
     {% endif %}
     {% for target in language.targets %}
     {% if language.multiTarget %}
-    <div class="px-6 py-2 bg-gray-50 border-y border-gray-200">
+    <div class="px-6 py-2 bg-gray-50 border-t border-b border-gray-200">
       <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Index {{ target.index }}</span>
       {% if target.pageId %}<span class="text-xs text-gray-400">→ page #{{ target.pageId }}</span>{% endif %}
     </div>
@@ -66,7 +79,7 @@
     <div class="overflow-x-auto w-full">
       <table class="w-full min-w-[560px] text-left">
         {% unless language.multiTarget %}
-        <thead class="bg-gray-50 border-y border-gray-200"><tr>
+        <thead class="bg-gray-50 border-t border-b border-gray-200"><tr>
           <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Field</th>
           <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
           <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Value</th>
@@ -111,70 +124,97 @@
 {% endif %}
 
 <form method="post" action="{{ action }}" id="watch-editor-form" data-watch-editor>
+  {%- comment -%}
+    The CMS save handler stores exactly what it receives, so every page column
+    this form does not post is a column cleared on save. The watch definition
+    itself rides the @attr / .item[j]@key grammar below.
+
+    Two the editor context does not carry, and so cannot post back: the parent
+    page and `tag_ids`. A watch is a configuration record — plugin-created,
+    never published, never filed under a taxonomy — so both are empty in
+    practice; set either through the built-in editor (?native=1) and a save
+    from here clears it.
+  {%- endcomment -%}
+  <input type="hidden" name="page_type" value="{{ pageType }}">
+  <input type="hidden" name="slug" value="{{ slug }}">
+  <input type="hidden" name="weight" value="{{ weight }}">
+  <input type="hidden" name="start" value="{{ startAt }}">
+  <input type="hidden" name="end" value="{{ endAt }}">
+  <input type="hidden" name="timezone" value="{{ timezone }}">
+  <input type="hidden" name="editors" value="{{ editors }}">
+  <input type="hidden" name="return_to" value="{{ watchesHref }}">
 
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
-    <h2 class="text-sm font-semibold text-gray-900">Source</h2>
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor{% if hasLanguages %} <span class="font-normal text-gray-400">({{ defaultLanguage }})</span>{% endif %}</label>
-      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="url" type="url" value="{{ url }}" required>
+      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-url">Link to monitor{% if hasLanguages %} <span class="text-gray-400">({{ defaultLanguage }})</span>{% endif %}</label>
+      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-url" name="@url" type="url" value="{{ url }}" required>
     </div>
-
-    {% if hasLanguages %}
-    <div>
-      <div class="flex items-center justify-between gap-4 mb-1">
-        <div>
-          <span class="block text-sm font-medium text-gray-700">Other languages</span>
-          <p class="text-xs text-gray-500">Each language is fetched from its own page with the same steps and selectors. Only fields that allow multiple languages are filled per language — everything else comes from {{ defaultLanguage }}.</p>
-        </div>
-        {% if canAddLanguage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="lang-add">Add language</button>{% endif %}
-      </div>
-      {% for source in sources %}
-      <div class="flex items-center gap-2 mt-2">
-        <select class="block w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="source_language" aria-label="Language">
-          <option value="">Language…</option>
-          {% for language in source.languages %}<option value="{{ language.value }}" {% if language.selected %}selected{% endif %}>{{ language.value }}</option>{% endfor %}
-          {% if source.unknownLanguage %}<option value="{{ source.language }}" selected>{{ source.language }} (not configured)</option>{% endif %}
-        </select>
-        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="source_url" type="url" value="{{ source.url }}" placeholder="https://example.com/en/…" aria-label="Link for this language">
-        <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ source.removeOp }}" title="Remove language" aria-label="Remove language">
-          <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
-        </button>
-      </div>
-      {% else %}
-      <p class="mt-1 text-sm text-gray-400">Only {{ defaultLanguage }} is fetched.</p>
-      {% endfor %}
-    </div>
-    {% endif %}
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-mode">How to fetch</label>
-        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="fetch_mode" data-watch-mode>
+        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-mode" name="@fetch_mode" data-watch-mode>
           <option value="http" {% unless isBrowser %}selected{% endunless %}>HTTP — plain request</option>
           <option value="browser" {% if isBrowser %}selected{% endif %}>Browser — runs JavaScript</option>
         </select>
       </div>
       <div>
         <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-interval">Check every (minutes)</label>
-        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-interval" name="interval" type="number" min="{{ minInterval }}" step="5" value="{{ interval }}">
+        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-interval" name="@interval" type="number" min="{{ minInterval }}" step="5" value="{{ interval }}">
       </div>
     </div>
-    <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-ua">User agent <span class="font-normal text-gray-400">(optional)</span></label>
-      <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" id="watch-ua" name="user_agent" type="text" value="{{ userAgent }}" placeholder="Leave blank for the default">
-    </div>
-    <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-notes">Notes</label>
-      <textarea class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-notes" name="notes" rows="2">{{ notes }}</textarea>
-    </div>
+
+    <details class="rounded-lg border border-gray-200" {% if hasAdvancedSource %}open{% endif %}>
+      <summary class="flex h-10 cursor-pointer items-center px-3 text-sm font-medium text-gray-700">More source options{% if languageCount > 0 %} <span class="ml-1 text-xs text-gray-400">{{ languageCount }} extra language{% unless languageCount == 1 %}s{% endunless %}</span>{% endif %}</summary>
+      <div class="border-t border-gray-200 p-3 space-y-4">
+        {% if hasLanguages %}
+        <div>
+          <div class="flex items-center justify-between gap-4 mb-1">
+            <div>
+              <span class="block text-sm font-medium text-gray-700">Other languages</span>
+              <p class="text-xs text-gray-500">Fetched with the same steps and selectors. Only fields that allow multiple languages are filled per language — everything else comes from {{ defaultLanguage }}.</p>
+            </div>
+            {% if canAddLanguage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addSourceAction }}">Add language</button>{% endif %}
+          </div>
+          {% for source in sources %}
+          <div class="flex items-center gap-2 mt-2">
+            <select class="block w-32 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@language" aria-label="Language">
+              <option value="">Language…</option>
+              {% for language in source.languages %}<option value="{{ language.value }}" {% if language.selected %}selected{% endif %}>{{ language.value }}</option>{% endfor %}
+              {% if source.unknownLanguage %}<option value="{{ source.language }}" selected>{{ source.language }} (not configured)</option>{% endif %}
+            </select>
+            <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ source.prefix }}@url" type="url" value="{{ source.url }}" placeholder="https://example.com/en/…" aria-label="Link for this language">
+            <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ source.deleteAction }}" title="Remove language" aria-label="Remove language">
+              <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+            </button>
+          </div>
+          {% else %}
+          <p class="mt-1 text-sm text-gray-400">Only {{ defaultLanguage }} is fetched.</p>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-ua">User agent</label>
+          <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" id="watch-ua" name="@user_agent" type="text" value="{{ userAgent }}" placeholder="Leave blank for the default">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-notes">Notes</label>
+          <textarea class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-notes" name=".notes|{{ language }}" rows="2">{{ notes }}</textarea>
+        </div>
+      </div>
+    </details>
   </div>
 
-  <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-steps>
-    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+  <details class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-steps {% if stepCount > 0 %}open{% endif %}>
+    <summary class="flex cursor-pointer items-center justify-between gap-4 px-6 py-4">
+      <span class="text-sm font-semibold text-gray-900">Steps before capture</span>
+      <span class="text-xs text-gray-400">{% if stepCount > 0 %}{{ stepCount }} step{% unless stepCount == 1 %}s{% endunless %}{% else %}none — captured as soon as it loads{% endif %}</span>
+    </summary>
+    <div class="border-t border-gray-200">
+      <div class="flex items-start justify-between gap-4 px-6 py-3">
       <div>
-        <h2 class="text-sm font-semibold text-gray-900">Steps before capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them. For a list that loads more as you scroll, add a <strong>Scroll to bottom</strong> step: it keeps scrolling until the page stops growing, so you do not have to guess how many times.</p>
+        <p class="text-sm text-gray-500">Run in order after the link opens, then the page is captured. Browser mode only — HTTP mode ignores them. For a list that loads more as you scroll, add a <strong>Scroll to bottom</strong> step: it keeps scrolling until the page stops growing, so you do not have to guess how many times.</p>
       </div>
-      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="step-add">Add step</button>
+      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addStepAction }}">Add step</button>
     </div>
     <div class="overflow-x-auto w-full">
       <table class="w-full min-w-[720px] text-left">
@@ -189,15 +229,15 @@
           {% for step in steps %}
           <tr data-watch-step>
             <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_action" data-step-action aria-label="Step action">
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@action" data-step-action aria-label="Step action">
                 {% for action in step.actions %}<option value="{{ action.value }}" {% if action.selected %}selected{% endif %}>{{ action.label }}</option>{% endfor %}
               </select>
             </td>
-            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="step_selector" type="text" value="{{ step.selector }}" placeholder="{% if step.usesSelector %}.load-more{% else %}—{% endif %}" aria-label="Step selector" data-step-selector></td>
-            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_value" type="text" value="{{ step.value }}" placeholder="{% if step.usesValue %}{{ step.valueLabel }}{% else %}—{% endif %}" aria-label="Step value" data-step-value></td>
-            <td class="px-6 py-3"><input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="step_timeout" type="number" min="100" step="100" value="{{ step.timeout }}" aria-label="{{ step.timeoutLabel }}"></td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ step.prefix }}@selector" type="text" value="{{ step.selector }}" placeholder="{% if step.usesSelector %}.load-more{% else %}—{% endif %}" aria-label="Step selector" data-step-selector></td>
+            <td class="px-6 py-3"><input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@value" type="text" value="{{ step.value }}" placeholder="{% if step.usesValue %}{{ step.valueLabel }}{% else %}—{% endif %}" aria-label="Step value" data-step-value></td>
+            <td class="px-6 py-3"><input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ step.prefix }}@timeout" type="number" min="100" step="100" value="{{ step.timeout }}" aria-label="{{ step.timeoutLabel }}"></td>
             <td class="px-6 py-3 text-right">
-              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ step.removeOp }}" title="Remove step" aria-label="Remove step">
+              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ step.deleteAction }}" title="Remove step" aria-label="Remove step">
                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
               </button>
             </td>
@@ -207,160 +247,155 @@
           {% endfor %}
         </tbody>
       </table>
+      </div>
     </div>
-  </div>
+  </details>
 
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-4 space-y-4">
-    <h2 class="text-sm font-semibold text-gray-900">Target page</h2>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">Page type</label>
-        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-page-type" name="target_page_type" required>
+        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-page-type">Page type to fill</label>
+        <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-page-type" name="@target_page_type" required>
           <option value="">Choose a page type…</option>
           {% for pageType in pageTypes %}<option value="{{ pageType.value }}" {% if pageType.selected %}selected{% endif %}>{{ pageType.value }}</option>{% endfor %}
         </select>
         <p class="mt-1 text-xs text-gray-500">Save after changing this to load its fields below.</p>
       </div>
       <div>
-        <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-parent">Parent page id <span class="font-normal text-gray-400">(optional)</span></label>
-        <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-parent" name="target_parent_id" type="number" min="1" value="{{ targetParentId }}">
-      </div>
-      <div>
         <span class="block text-sm font-medium text-gray-700 mb-1">Draft page</span>
         {% if targetPageHref != blank %}
         <a class="inline-flex h-10 items-center text-sm text-indigo-600 font-medium hover:text-indigo-800" href="{{ targetPageHref }}">Open page #{{ targetPageId }}</a>
+        {% elsif targetCount > 0 %}
+        <span class="inline-flex h-10 items-center text-sm text-gray-400">{{ targetCount }} page{% unless targetCount == 1 %}s{% endunless %} mapped below</span>
         {% else %}
         <span class="inline-flex h-10 items-center text-sm text-gray-400">Created on the first change</span>
         {% endif %}
       </div>
     </div>
     <label class="flex items-center gap-2 text-sm text-gray-700">
-      <input type="checkbox" name="auto_publish" value="1" class="rounded border-gray-300" {% if autoPublish %}checked{% endif %}>
+      <input type="hidden" name="@auto_publish" value="">
+      <input type="checkbox" name="@auto_publish" value="1" class="rounded border-gray-300" {% if autoPublish %}checked{% endif %}>
       Publish the draft automatically whenever the link changes
     </label>
-  </div>
 
-  <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4">
-    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
-      <div>
-        <h2 class="text-sm font-semibold text-gray-900">Pages by match index</h2>
-        <p class="mt-1 text-sm text-gray-500">
-          When the link lists several items, bind an existing page to each one. Index 0 is the first match, 1 the second, and so on — run a preview to see what is at each.
-          While any row is set, these pages are updated instead of the single draft above, and every “One match” field reads its value at that row’s index.
-        </p>
+    <details class="rounded-lg border border-gray-200" {% if hasAdvancedTarget %}open{% endif %}>
+      <summary class="flex h-10 cursor-pointer items-center px-3 text-sm font-medium text-gray-700">Write to several pages{% if targetCount > 0 %} <span class="ml-1 text-xs text-gray-400">{{ targetCount }} bound</span>{% endif %}</summary>
+      <div class="border-t border-gray-200 p-3 space-y-3">
+        <div class="flex items-start justify-between gap-4">
+          <p class="text-xs text-gray-500">When the link lists several items, bind an existing page to each. Index 0 is the first match — run a preview to see what is at each. While any row is set, these pages are updated instead of the single draft above, and every “One match” field reads its value at that row’s index.</p>
+          {% if canAddPage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addTargetAction }}">Add page</button>{% endif %}
+        </div>
+        {% unless hasCandidates %}
+        <p class="rounded-lg border border-gray-200 bg-yellow-100 px-3 py-2 text-sm text-yellow-800">No existing {{ targetPageType }} pages to choose from yet. Create them first, then bind them here.</p>
+        {% endunless %}
+        {% for target in targets %}
+        <div class="flex items-center gap-2">
+          <input class="block w-20 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@index" type="number" step="1" value="{{ target.index }}" aria-label="Match index">
+          <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ target.prefix }}@page_id" aria-label="Page to update">
+            <option value="">Choose a page…</option>
+            {% for page in target.pages %}<option value="{{ page.value }}" {% if page.selected %}selected{% endif %}>{{ page.label }}</option>{% endfor %}
+            {% if target.missingPage %}<option value="{{ target.pageId }}" selected>#{{ target.pageId }} (not in the list)</option>{% endif %}
+          </select>
+          <button class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ target.deleteAction }}" title="Remove row" aria-label="Remove row">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+          </button>
+        </div>
+        {% else %}
+        <p class="text-sm text-gray-400">No rows — the watch keeps the single draft page above up to date.</p>
+        {% endfor %}
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1" for="watch-parent">Parent page id <span class="text-gray-400">(optional, for pages this watch creates)</span></label>
+          <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" id="watch-parent" name="@target_parent_id" type="number" min="1" value="{{ targetParentId }}">
+        </div>
       </div>
-      {% if canAddPage %}<button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="page-add">Add page</button>{% endif %}
-    </div>
-    {% unless hasCandidates %}
-    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-50 border-b border-yellow-200">No existing {{ targetPageType }} pages to choose from yet. Create them first, then bind them here.</p>
-    {% endunless %}
-    <div class="overflow-x-auto w-full">
-      <table class="w-full min-w-[560px] text-left">
-        <thead class="bg-gray-50 border-b border-gray-200"><tr>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Match index</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Page to update</th>
-          <th class="px-6 py-3"></th>
-        </tr></thead>
-        <tbody class="divide-y divide-gray-100">
-          {% for target in targets %}
-          <tr>
-            <td class="px-6 py-3">
-              <input class="block w-24 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="target_index" type="number" step="1" value="{{ target.index }}" aria-label="Match index">
-            </td>
-            <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="target_page" aria-label="Page to update">
-                <option value="">Choose a page…</option>
-                {% for page in target.pages %}<option value="{{ page.value }}" {% if page.selected %}selected{% endif %}>{{ page.label }}</option>{% endfor %}
-                {% if target.missingPage %}<option value="{{ target.pageId }}" selected>#{{ target.pageId }} (not in the list)</option>{% endif %}
-              </select>
-              {% if target.pageHref != blank %}<a class="mt-1 inline-block text-xs text-indigo-600 hover:text-indigo-800" href="{{ target.pageHref }}">Open page</a>{% endif %}
-            </td>
-            <td class="px-6 py-3 text-right">
-              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ target.removeOp }}" title="Remove row" aria-label="Remove row">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
-              </button>
-            </td>
-          </tr>
-          {% else %}
-          <tr><td colspan="3" class="px-6 py-8 text-center text-sm text-gray-400">No rows — the watch keeps the single draft page above up to date.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    </details>
   </div>
 
   <div class="bg-white rounded-xl shadow-sm border border-gray-200 mb-4" data-watch-fields>
-    <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-gray-200">
+    <div class="flex items-start justify-between gap-4 px-6 py-4 border-b border-gray-200">
       <div>
         <h2 class="text-sm font-semibold text-gray-900">Fields to capture</h2>
-        <p class="mt-1 text-sm text-gray-500">Each row reads one value and writes it into one field. <strong>HTML</strong> rows take what a CSS selector matches on the captured page; <strong>JSON</strong> rows read a JSONPath out of the data the page fetched for itself — which is complete (no scrolling needed) and keeps each item's fields together, so indexes line up exactly. The selector matches a list, like <code class="bg-gray-100 px-1 py-0.5 rounded text-xs font-mono">querySelectorAll</code> — the index picks which one (0 is the first, -1 the last). Run a preview to see how many each selector matched.</p>
+        <p class="mt-1 text-sm text-gray-500">Each row reads one value and writes it into one field. <strong>JSON</strong> rows read the data the page fetched for itself — complete and correctly aligned. <strong>HTML</strong> rows use a CSS selector on the captured page.</p>
       </div>
-      <button class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="map-add">Add field</button>
+      <button class="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="action" value="{{ addMappingAction }}">Add field</button>
     </div>
     {% unless hasFields %}
-    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-50 border-b border-yellow-200">Choose a page type above and save — its fields then appear in the Field column.</p>
+    <p class="px-6 py-3 text-sm text-yellow-800 bg-yellow-100 border-b border-gray-200">Choose a page type above and save — its fields then appear in the Field column.</p>
     {% endunless %}
-    <div class="overflow-x-auto w-full">
-      <table class="w-full min-w-[720px] text-left">
-        <thead class="bg-gray-50 border-b border-gray-200"><tr>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Selector</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Take</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Matches</th>
-          <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Into field</th>
-          <th class="px-6 py-3"></th>
-        </tr></thead>
-        <tbody class="divide-y divide-gray-100">
-          {% for mapping in mappings %}
-          <tr data-watch-field>
-            <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_source" aria-label="Read from">
-                {% for source in mapping.sources %}<option value="{{ source.value }}" {% if source.selected %}selected{% endif %}>{{ source.label }}</option>{% endfor %}
-              </select>
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_selector" type="text" value="{{ mapping.selector }}" placeholder="{% if mapping.isJson %}$.data.services[*].name{% else %}article h1{% endif %}" aria-label="Selector or JSON path">
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_from" type="text" value="{{ mapping.from }}" placeholder="response URL contains… (JSON only)" aria-label="Response URL filter">
-            </td>
-            <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_extract" data-map-extract aria-label="What to take">
+    <div class="divide-y divide-gray-100">
+      {% for mapping in mappings %}
+      <div class="px-6 py-3" data-watch-field>
+        <div class="flex items-start gap-2">
+          <select class="block w-28 shrink-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@source" aria-label="Read from">
+            {% for source in mapping.sources %}<option value="{{ source.value }}" {% if source.selected %}selected{% endif %}>{{ source.label }}</option>{% endfor %}
+          </select>
+          <input class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@selector" type="text" value="{{ mapping.selector }}" placeholder="{% if mapping.isJson %}$..items[*].name{% else %}article h1{% endif %}" aria-label="Selector or JSON path">
+          <span class="flex h-9 shrink-0 items-center text-sm text-gray-400" aria-hidden="true">&rarr;</span>
+          <select class="block w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@field" aria-label="Target field">
+            <option value="">Into field…</option>
+            {% for field in mapping.fields %}<option value="{{ field.value }}" {% if field.selected %}selected{% endif %}>{{ field.label }}</option>{% endfor %}
+            {% if mapping.fieldMissing %}<option value="{{ mapping.field }}" selected>{{ mapping.field }} (not in this page type)</option>{% endif %}
+          </select>
+          <button class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="action" value="{{ mapping.deleteAction }}" title="Remove field" aria-label="Remove field">
+            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
+          </button>
+        </div>
+        <details class="mt-2">
+          <summary class="cursor-pointer text-xs text-gray-500 hover:text-gray-700">Options <span class="text-gray-400">— {{ mapping.optionsSummary }}</span></summary>
+          <div class="mt-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Take</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@extract" data-map-extract aria-label="What to take">
                 {% for extract in mapping.extracts %}<option value="{{ extract.value }}" {% if extract.selected %}selected{% endif %}>{{ extract.value }}</option>{% endfor %}
               </select>
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="Attribute name" data-map-attribute>
-            </td>
-            <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_multiple" data-map-multiple aria-label="Which matches">
-                {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.label }}</option>{% endfor %}
-              </select>
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_index" type="number" step="1" value="{{ mapping.matchIndex }}" placeholder="0" aria-label="Match index" title="Which match to take: 0 is the first, -1 the last" data-map-index>
-              <input class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="map_separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches" title="Joins the matches when taking all of them" data-map-separator>
-            </td>
-            <td class="px-6 py-3">
-              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_field" aria-label="Target field">
-                <option value="">Choose a field…</option>
-                {% for field in mapping.fields %}<option value="{{ field.value }}" {% if field.selected %}selected{% endif %}>{{ field.label }}</option>{% endfor %}
-                {% if mapping.fieldMissing %}<option value="{{ mapping.field }}" selected>{{ mapping.field }} (not in this page type)</option>{% endif %}
-              </select>
-              <select class="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="map_transform" aria-label="Transform">
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Attribute</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@attribute" type="text" value="{{ mapping.attribute }}" placeholder="href" aria-label="Attribute name" data-map-attribute>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Transform</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@transform" aria-label="Transform">
                 {% for transform in mapping.transformOptions %}<option value="{{ transform.value }}" {% if transform.selected %}selected{% endif %}>{{ transform.value }}</option>{% endfor %}
               </select>
-            </td>
-            <td class="px-6 py-3 text-right">
-              <button class="inline-flex h-8 w-8 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer" type="submit" name="op" value="{{ mapping.removeOp }}" title="Remove field" aria-label="Remove field">
-                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><use href="/assets/icons.svg#trash"></use></svg>
-              </button>
-            </td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Matches</label>
+              <select class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@multiple" data-map-multiple aria-label="Which matches">
+                {% for multiple in mapping.multiples %}<option value="{{ multiple.value }}" {% if multiple.selected %}selected{% endif %}>{{ multiple.label }}</option>{% endfor %}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Index</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm" name="{{ mapping.prefix }}@index" type="number" step="1" value="{{ mapping.matchIndex }}" placeholder="0" aria-label="Match index" title="0 is the first match, -1 the last" data-map-index>
+            </div>
+            <div>
+              <label class="block text-xs text-gray-500 mb-1">Separator</label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@separator" type="text" value="{{ mapping.separator }}" placeholder="\n" aria-label="Separator between matches" data-map-separator>
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs text-gray-500 mb-1">From response <span class="text-gray-400">(JSON only)</span></label>
+              <input class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm font-mono text-xs" name="{{ mapping.prefix }}@from" type="text" value="{{ mapping.from }}" placeholder="part of the response URL" aria-label="Response URL filter">
+            </div>
+          </div>
+        </details>
+      </div>
+      {% endfor %}
     </div>
   </div>
 
   <div class="flex flex-wrap items-center gap-2 mb-6">
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit" name="op" value="save">Save</button>
+    {% if canEdit %}<button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-transparent bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 cursor-pointer" type="submit" name="action" value="update">Save</button>{% endif %}
+    {%- comment -%}
+      Preview and Run are plugin actions, not page saves, so they post this form
+      to the plugin instead of the CMS. Preview fetches with what is on screen
+      and writes nothing; Run also persists the definition it ran.
+    {%- endcomment -%}
     {% if previewAction != blank %}
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="save" formaction="{{ previewAction }}">Save &amp; preview</button>
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ previewAction }}">Preview</button>
     {% endif %}
     {% if runAction != blank %}
-    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" name="op" value="save" formaction="{{ runAction }}">Save &amp; run now</button>
+    <button class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer" type="submit" formaction="{{ runAction }}">Save &amp; run now</button>
     {% endif %}
     <a class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-700 hover:bg-gray-50" href="{{ watchesHref }}">Back</a>
   </div>
