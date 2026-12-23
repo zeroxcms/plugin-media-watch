@@ -313,7 +313,9 @@ Then in the CMS admin:
 2. **Approve the page types** under Plugins → Media Watch → Page types. The
    manifest requests `readTypes`/`writeTypes` of `"*"`, which is only a request:
    nothing is readable or writable until an admin approves it. Until then the
-   admin screens show "the CMS refused the request".
+   admin screens show "the CMS refused the request". The page picker shows partly
+   hidden names for types that hold contact details. A watch needs no more than
+   that, so it asks for no approval to see them.
 3. Approve `/assets/watch-editor.js` under Plugins → Media Watch → assets. The
    script is cosmetic only (it dims the inputs a row does not use), so the editor
    is fully usable while it is unapproved — and it needs re-approval after every

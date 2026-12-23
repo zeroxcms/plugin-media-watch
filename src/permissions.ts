@@ -47,6 +47,16 @@ export function actingUserId(request: Request): string | undefined {
   }
 }
 
+/** The host's signed proof of who is signed in. */
+export function actingUserToken(request: Request): string | undefined {
+  try {
+    const user = JSON.parse(request.headers.get('x-cms-user') ?? 'null') as { acting_token?: unknown } | null;
+    return typeof user?.acting_token === 'string' ? user.acting_token : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function cmsUserRoles(request: Request): string[] {
   const raw = request.headers.get('x-cms-user');
   if (!raw) return [];

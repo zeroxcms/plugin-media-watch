@@ -17,7 +17,7 @@
 import { CmsApiError, CmsClient, CmsNotConfiguredError, WATCH_PAGE_TYPE } from './cms';
 import { cmsUnavailableView, handleWatchAdmin, type AdminEnv } from './admin';
 import { handleWatchEditView } from './edit-view';
-import { actingUserId, forbidden, watchAdminAccessForRequest } from './permissions';
+import { actingUserId, actingUserToken, forbidden, watchAdminAccessForRequest } from './permissions';
 import { runWatch } from './run';
 import { isDue, watchFromPage } from './watch';
 import MANIFEST from './manifest.json';
@@ -144,7 +144,7 @@ export default {
     const watchSegments = segments[0] === 'watches' ? segments.slice(1) : segments;
 
     try {
-      const cms = new CmsClient(env);
+      const cms = new CmsClient(env, actingUserToken(request));
       return await handleWatchAdmin(
         request,
         cms,

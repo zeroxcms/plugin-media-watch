@@ -68,8 +68,21 @@ export const PAGE_COLUMN_FIELDS: FieldSpec[] = [
 ];
 
 export class CmsClient extends BaseCmsClient {
-  constructor(env: CmsClientEnv) {
-    super(env, PLUGIN_ID);
+  /** `actingUserToken` is the host's signed proof of who the user is; it goes with every call that names them. */
+  constructor(env: CmsClientEnv, actingUserToken?: string) {
+    super({
+      cmsUrl: env.CMS_URL,
+      pluginSecret: env.PLUGIN_SECRET,
+      pluginId: PLUGIN_ID,
+      fetcher: (input, init) => {
+        const headers = new Headers(init?.headers);
+        if (actingUserToken && headers.has('x-acting-user-id')) headers.set('x-acting-user-token', actingUserToken);
+        // A watch only writes to its target pages. Partly hidden names are enough to pick one by.
+        headers.set('x-mask-style', 'partial');
+        // Every call carries the plugin secret, so a redirect is never followed.
+        return fetch(input, { ...init, headers, redirect: 'manual' });
+      },
+    });
   }
 
   /**
