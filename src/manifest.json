@@ -1,5 +1,7 @@
 {
   "id": "media-watch",
+  "protocolVersion": 1,
+  "protocolDraft": 1,
   "name": "Media Watch",
   "version": "0.7.0",
   "trustLevel": "trusted-ui",

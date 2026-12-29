@@ -15,6 +15,7 @@ import {
   attr,
   items,
   localized,
+  signedCmsFetch,
   type CmsClientEnv,
   type CmsPage,
   type CmsPageInput,
@@ -80,7 +81,7 @@ export class CmsClient extends BaseCmsClient {
         // A watch only writes to its target pages. Partly hidden names are enough to pick one by.
         headers.set('x-mask-style', 'partial');
         // Every call carries the plugin secret, so a redirect is never followed.
-        return fetch(input, { ...init, headers, redirect: 'manual' });
+        return signedCmsFetch(env.PLUGIN_SECRET, input, { ...init, headers, redirect: 'manual' });
       },
     });
   }

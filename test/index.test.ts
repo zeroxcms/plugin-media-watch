@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTenantCache } from '@lionrockjs/worker-cms-plugin';
-import worker from '../src/index';
+import worker from './signed-worker';
 import { lectFromEditorForm } from '../src/admin';
 import { EXTRACT_KINDS, MAPPING_SOURCES, STEP_ACTIONS, TRANSFORMS, watchFromPage } from '../src/watch';
 import { flashParts } from '../src/i18n';

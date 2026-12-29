@@ -221,3 +221,5 @@ async function sweepTenant(env: PluginEnv, tenantId: string): Promise<void> {
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+export { CmsReplay } from '@lionrockjs/worker-cms-plugin';
