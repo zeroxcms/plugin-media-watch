@@ -96,7 +96,7 @@ export default {
     }
 
     // Secret-authenticated host calls resolve their tenant (x-cms-tenant +
-    // x-plugin-secret verified against the SAME registry row), then everything
+    // x-cms-signature verified against the SAME registry row), then everything
     // downstream runs against a tenant-scoped env: every CmsClient built from
     // it is bound to the calling CMS and cannot touch another tenant's data.
     const tenant = await requireTenant(request, baseEnv);
