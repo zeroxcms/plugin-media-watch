@@ -106,7 +106,7 @@ export default {
     if (path === '/__plugin/edit') {
       if (request.method !== 'POST') return new Response('not found', { status: 404 });
       try {
-        return await handleWatchEditView(request, new CmsClient(env), env.VIEWS, watchAdminAccessForRequest(request));
+        return await handleWatchEditView(request, new CmsClient(env, actingUserToken(request)), env.VIEWS, watchAdminAccessForRequest(request));
       } catch (error) {
         if (error instanceof CmsNotConfiguredError || error instanceof CmsApiError) {
           // Declining sends the host to its built-in blueprint editor, which
