@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^1.3.0",
-    "@lionrockjs/worker-cms-plugin": "file:vendor/lionrockjs-worker-cms-plugin-0.6.1.tgz"
+    "@lionrockjs/worker-cms-plugin": "file:vendor/lionrockjs-worker-cms-plugin-0.6.2.tgz"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.21.3",
