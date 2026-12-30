@@ -322,6 +322,30 @@ Then in the CMS admin:
    deploy that changes its bytes.
 4. Enable the plugin.
 
+### Service token
+
+The sweep runs with no signed-in user. The manifest requires `scoped-service-identity`,
+so the CMS refuses every write that has neither a proven user nor a service token.
+Issue one grant for each CMS (job `sweep`), as described in `docs/plugin-service-grants.md`
+of the CMS:
+
+- `actions`: `page-update`, `page-create`, and `page-publish` if a watch publishes its
+  pages or fills in their dates
+- `types` and `wholeTypes`: `media_watch` and every page type the watches write to
+
+Keep the token with the CMS it belongs to:
+
+- A CMS enrolled in `TENANTS`: add `SERVICE_TOKEN_SWEEP` to `vars` in the KV record
+  `tenant:<CMS origin>`, and leave the rest of the record as it is.
+- A single CMS set with `CMS_URL`: `wrangler secret put SERVICE_TOKEN_SWEEP`. The Worker never
+  uses this secret for a CMS in `TENANTS`.
+
+Without the token no watch is checked on schedule, and the Worker log names `SERVICE_TOKEN_SWEEP`. Install the grant, the
+token and this version of the plugin together: the CMS takes the token only once it
+has seen this manifest, and refuses unproven writes from then on. It then also checks
+the CMS role of signed-in users: saving or running a watch needs
+`content:write`, and `content:publish` when it publishes.
+
 For local development, copy `.dev.vars.example` to `.dev.vars`; `CMS_URL` and
 `PLUGIN_SECRET` must match the host CMS's own `.dev.vars` or every Plugin API
 call 403s.

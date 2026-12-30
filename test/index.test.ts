@@ -14,10 +14,14 @@ interface PluginEnv {
   CMS_URL?: string;
   PLUGIN_SECRET?: string;
   TENANTS?: KVNamespace;
+  SERVICE_TOKEN_SWEEP?: string;
   VIEWS: Fetcher;
 }
 
-const plugin = worker as { fetch(request: Request, env: PluginEnv): Promise<Response> };
+const plugin = worker as {
+  fetch(request: Request, env: PluginEnv): Promise<Response>;
+  scheduled(event: ScheduledController, env: PluginEnv, ctx: ExecutionContext): Promise<void>;
+};
 
 // Stands in for the [assets] binding, serving the real files from views/ so
 // these tests fail on a template that was renamed or never shipped. Inlined at
@@ -842,5 +846,49 @@ describe('translations', () => {
     });
     // The CMS's own post-save flash is not ours to translate.
     expect(flashParts('Page updated successfully')).toEqual({ key: '', message: 'Page updated successfully' });
+  });
+});
+
+describe('the sweep', () => {
+  async function sweep(overrides: Partial<PluginEnv>) {
+    const calls: Array<{ call: string; token: string | null }> = [];
+    const page = { id: 1, uuid: 'u1', page_type: 'media_watch', name: 'Results', slug: 'results', lect: {
+      status: 'active', url: 'https://source.test/article', interval: '60', target_page_type: 'article', auto_publish: 'yes',
+      mapping: [{ selector: 'h1', field: 'title', extract: 'text' }],
+    } };
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (url.origin !== CMS_URL) return new Response('<html><body><h1>News</h1></body></html>', { headers: { 'content-type': 'text/html' } });
+      const path = url.pathname.replace('/__cms', '');
+      calls.push({ call: `${init?.method ?? 'GET'} ${path}`, token: new Headers(init?.headers).get('x-cms-service-token') });
+      if (path === '/protocol') return Response.json({ version: 1, modules: [], security: { version: 1, capabilities: ['scoped-service-identity'] } });
+      if (path === '/content-meta') return Response.json({ page_types: ['article'], languages: ['en'], default_language: 'en', path_specs: { article: [{ path: 'title', kind: 'localized' }] } });
+      if (path === '/pages/publish') return Response.json({ published: [50], errors: [] });
+      if (path === '/pages' && init?.method !== 'POST') return Response.json({ pages: [page], total: 1 });
+      return Response.json({ page: { ...page, id: 50 } });
+    });
+    const work: Promise<unknown>[] = [];
+    await plugin.scheduled({} as ScheduledController, { ...env(), ...overrides }, { waitUntil: (job: Promise<unknown>) => work.push(job) } as unknown as ExecutionContext);
+    await Promise.all(work);
+    return calls;
+  }
+
+  it('proves its writes and publication, and only those, with the service token', async () => {
+    const token = 'a'.repeat(43);
+    expect(await sweep({ SERVICE_TOKEN_SWEEP: token })).toEqual([
+      { call: 'GET /protocol', token: null },
+      { call: 'GET /content-meta', token: null },
+      { call: 'GET /pages', token: null },
+      { call: 'POST /pages', token },
+      { call: 'POST /pages/publish', token },
+      { call: 'PUT /pages/1', token },
+    ]);
+  });
+
+  it('checks nothing without a service token', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await sweep({})).toEqual([]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('SERVICE_TOKEN_SWEEP is missing'));
+    log.mockRestore();
   });
 });

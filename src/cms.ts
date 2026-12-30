@@ -20,6 +20,7 @@ import {
   type CmsPage,
   type CmsPageInput,
 } from '@lionrockjs/worker-cms-plugin';
+import { takesJobToken } from './job-token';
 
 /** Manifest id — must equal MANIFEST.id and the CMS-registered plugin id. */
 export const PLUGIN_ID = 'media-watch';
@@ -69,6 +70,8 @@ export const PAGE_COLUMN_FIELDS: FieldSpec[] = [
 ];
 
 export class CmsClient extends BaseCmsClient {
+  private jobProof?: string;
+
   /** `actingUserToken` is the host's signed proof of who the user is; it goes with interactive requests. */
   constructor(env: CmsClientEnv, actingUserToken?: string) {
     super({
@@ -80,10 +83,17 @@ export class CmsClient extends BaseCmsClient {
         const headers = new Headers(init?.headers);
         // A watch only writes to its target pages. Partly hidden names are enough to pick one by.
         headers.set('x-mask-style', 'partial');
+        if (this.jobProof && takesJobToken(init?.method, String(input), false)) headers.set('x-cms-service-token', this.jobProof);
         // Every call carries the plugin secret, so a redirect is never followed.
         return signedCmsFetch(env.PLUGIN_SECRET, input, { ...init, headers, redirect: 'manual' });
       },
     });
+  }
+
+  /** Proves the writes of the sweep, which runs for no user (job-token.ts). */
+  asJob(token: string | undefined): this {
+    this.jobProof = token;
+    return this;
   }
 
   /**

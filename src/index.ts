@@ -18,6 +18,7 @@ import { CmsApiError, CmsClient, CmsNotConfiguredError, WATCH_PAGE_TYPE } from '
 import { cmsUnavailableView, handleWatchAdmin, type AdminEnv } from './admin';
 import { handleWatchEditView } from './edit-view';
 import { actingUserId, actingUserToken, forbidden, watchAdminAccessForRequest } from './permissions';
+import { jobToken } from './job-token';
 import { runWatch } from './run';
 import { isDue, watchFromPage } from './watch';
 import MANIFEST from './manifest.json';
@@ -40,6 +41,8 @@ interface PluginEnv extends AdminEnv {
   TENANTS?: KVNamespace;
   /** Optional comma-separated allowlist for automatic tenant enrollment. */
   TENANT_ENROLL_ORIGINS?: string;
+  /** Service token of the sweep. For a CMS in TENANTS it goes in that record's `vars`. */
+  SERVICE_TOKEN_SWEEP?: string;
   /** Deploy identifier exposed in the manifest to invalidate cached views. */
   CF_VERSION_METADATA?: WorkerVersionMetadata;
 }
@@ -186,15 +189,17 @@ async function sweep(baseEnv: PluginEnv): Promise<void> {
 
   for (const tenant of tenants) {
     try {
-      await sweepTenant(tenantClientEnv(baseEnv, tenant) as PluginEnv, tenant.id);
+      await sweepTenant(baseEnv, tenant);
     } catch (error) {
       console.log(`[media-watch] sweep failed for ${tenant.id}: ${describe(error)}`);
     }
   }
 }
 
-async function sweepTenant(env: PluginEnv, tenantId: string): Promise<void> {
+async function sweepTenant(baseEnv: PluginEnv, tenant: Tenant): Promise<void> {
+  const env = tenantClientEnv(baseEnv, tenant) as PluginEnv;
   const cms = new CmsClient(env);
+  cms.asJob(await jobToken(MANIFEST, baseEnv, tenant, 'SERVICE_TOKEN_SWEEP', cms));
   const meta = await cms.contentMeta();
   const { pages } = await cms.list(WATCH_PAGE_TYPE, { limit: 500 });
 
@@ -214,7 +219,7 @@ async function sweepTenant(env: PluginEnv, tenantId: string): Promise<void> {
     // an ordinary fetch or extraction failure, so one broken link cannot end
     // the sweep for the rest.
     const result = await runWatch(cms, env, watch, meta, {});
-    console.log(`[media-watch] ${tenantId} watch ${watch.id} (${watch.name}): ${result.status} — ${result.message}`);
+    console.log(`[media-watch] ${tenant.id} watch ${watch.id} (${watch.name}): ${result.status} — ${result.message}`);
   }
 }
 
